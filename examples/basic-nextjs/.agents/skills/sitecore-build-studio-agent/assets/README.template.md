@@ -17,10 +17,14 @@ These files are **not** a repo skill: they live outside `.agents/skills/`, so `n
 
 ## Install
 
-1. Agentic Studio → **Skills** → **Create skill** (or edit the existing one) → upload `SKILL.md` as **{{Skill Name}}**. Copy the skill ID.
-2. Put the ID in `agent.json` under `config.skills`.
-3. Agentic Studio → **Agents** → **Create Agent** (or open the agent) → **Import JSON** → `agent.json`. Under **Tools & skills**, confirm the skill and the MCPs ({{Marketer MCP}}). Save, then export the agent and replace `agent.json` with the export.
-4. Run the agent from **Agentic → Chat**.
+New Agentic Studio UI (skills under Agentic → Settings → Skills):
+
+1. Agentic → **Settings** → **Skills** → **Create skill** (or open the existing one): Name **{{Skill Name}}**, Description, Tags, Visibility **Public** (or shared with every user who runs the agent), paste `SKILL.md` into the SKILL.md editor → save. Note the skill ID.
+2. Agentic → **Agents** → **Create** → **Agent** (or open the agent → Edit): Instructions = the `systemPrompt` in `agent.json`; Tools {{…}}; Sitecore Page Tools {{Sites, Pages, Content, Components, Brand kits}}; Default Context {{Brand Kit → name and ID}}; Skills **{{Skill Name}}**; Primary Output Text → save.
+3. **Export JSON** and replace `agent.json` with the export. The export omits tools and the brand kit: they are recorded above.
+4. Run the agent from **Agentic → Chat** with the agent selected.
+
+Classic UI: upload `SKILL.md` under Agentic → Skills, put its ID in `agent.json` under `config.skills`, then Agents → Create Agent → **Import JSON**; confirm the skill and MCPs under **Tools & skills**, save, export and replace `agent.json`.
 
 ## Test prompts
 

@@ -63,13 +63,19 @@ Done when every area has a recorded decision or is marked "not applicable" with 
 
 ### 3. Tool check
 
-Before writing the Studio skill, learn what the agent really has.
+Before writing the Studio skill, learn what the agent really can do. First ask which Studio the user has (see *Two Studio versions* in the platform reference).
 
-1. Write a bare `agent.json` from the template with the planned toggles and `defaultContext`, and no skill.
-2. Ask the user to import it as a new agent, run it in Agentic → Chat with: `List all available tools, grouped by namespace, with their full input schemas.` and paste the reply.
-3. Find every tool the process needs, with its namespace and parameters. Note tools with similar names in other namespaces and how they differ. Add new platform facts, dated, to `references/agentic-studio-platform.md`.
+**New UI (capability probe):** the agent refuses to list its tools.
 
-Done when every read and write the process needs maps to a named tool with known parameters, or the gap is resolved with the user (change toggles or MCPs and rerun the check).
+1. Give the user the exact settings for a bare agent (Agents → Create → Agent): name, description, short instructions ("answer about your capabilities; write nothing"), the planned Tools, Sitecore Page Tools and Default Context, no skill, Primary Output Text.
+2. Write a read-only **probe** prompt: one numbered check per read the process needs, on real items of the target site (list children of the parent, list components on an example page with layout and datasource, read an example item's field, list insert options, read the brand kit), each reported as ✅/❌ with a one-line result; then yes/no questions, without doing them, for each write the process needs (create a page from a template, add a component with field values, create a child item, update several fields in one call, publish, approval before writes). Ask for no tool names: naming them triggers the refusal.
+3. The user runs it in Agentic → Chat with the agent selected and pastes the reply.
+
+**Classic UI (tool list):** write a bare `agent.json` from the template with the planned toggles and `defaultContext` and no skill; the user imports it, runs `List all available tools, grouped by namespace, with their full input schemas.` and pastes the reply.
+
+Find how every read and write the process needs is done (classic: tool, namespace, parameters; new UI: the probe result, then the run log of the first real run). Add new platform facts, dated, to `references/agentic-studio-platform.md`.
+
+Done when every read and write the process needs is confirmed available, or the gap is resolved with the user (change tools, context or connectors and rerun the check).
 
 ### 4. Write the bundle
 
@@ -78,7 +84,7 @@ Fill the three templates.
 - **Studio skill:**
   - Every step ends with "Done when …".
   - Every limited field has its limit.
-  - The *Tools* section names namespaces and write tools.
+  - Classic UI: the *Tools* section names namespaces and write tools. New UI: a *Capabilities* section names **operations** (create a page from template X under parent Y, add component Z to placeholder P, update fields of one item) instead of hidden tool names, plus the write rules and the known-error fallbacks from the platform reference.
   - Writers keep the **draft review** step: the user approves a table of values, counts and sources before any write.
   - Everything inline: no links to repo files.
 - **Agent prompt:** short. It names the skill exactly, stops when the skill is missing, and lists the working rules and the reply format.
@@ -90,9 +96,9 @@ Done when the three files exist, the JSON parses, and every decision from step 2
 
 ### 5. Install
 
-Give the user the README's install steps (upload or update the skill, put its ID in `agent.json`, import, check the skill and MCPs under Tools & skills). Ask for the Studio export, replace `agent.json` with it, and note any differences in the README.
+Give the user the README's install steps. New UI: create the skill under Agentic → Settings → Skills with Visibility **Public** (or shared with every runner), then edit the agent by hand (Instructions from the bundle, Tools, Sitecore Page Tools, Default Context, the skill ticked). Classic UI: upload the skill, put its ID in `agent.json`, import it, check the skill and MCPs under Tools & skills. Ask for the Studio export, replace `agent.json` with it, and note any differences in the README (the new-UI export omits tools and the brand kit: record the UI settings in the README instead).
 
-Done when the repo `agent.json` equals the Studio export.
+Done when the repo `agent.json` equals the Studio export and the README records every setting the export omits.
 
 ### 6. Test and audit
 
@@ -101,10 +107,10 @@ Run the README's test prompts one at a time: the user runs each in Agentic → C
 1. **Check the reply** against the Studio skill's process and output.
 2. **Audit what it wrote:** read every created or changed item through the marketer MCP and check it against the Studio skill's checklist, field limits and evidence rules. Also check version counts and that nothing outside the target changed.
 3. **Log the run** in the README test log: date, prompt, result.
-4. **On a failure, diagnose before fixing:**
+4. **On a failure, diagnose before fixing.** In the new UI, ask for the expanded run log of the failing call (its input and output):
    - skill ignored or misread → make the rule visible in the chat or sharper in the skill
-   - wrong tool or namespace → fix the *Tools* section
-   - configuration → toggles, MCPs or context
+   - wrong tool or namespace (classic) or a tool error such as "Argument parsing failed" (new UI) → fix the *Tools* / *Capabilities* section, adding a fallback for the error
+   - configuration → toggles, Sitecore Page Tools, MCPs or context
 
    Fix the bundle, have the user re-upload or re-import, and rerun.
 

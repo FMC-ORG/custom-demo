@@ -1,5 +1,6 @@
 <!--
-Template for an Agentic Studio skill (one Markdown document, uploaded in Agentic → Skills).
+Template for an Agentic Studio skill (one Markdown document: new UI Agentic → Settings → Skills, classic UI Agentic → Skills).
+New UI: keep *Capabilities* and delete *Tools*. Classic UI: keep *Tools* and delete *Capabilities*.
 Replace every {{PLACEHOLDER}}; delete sections marked (writers only) when the agent never writes to Sitecore.
 Delete this comment before upload. Keep everything inline: a Studio skill has no sibling files.
 -->
@@ -34,6 +35,19 @@ Every statement the agent writes is backed by **evidence**: a source it can name
 
 A statement without evidence is left out. A field without evidence stays empty and is reported as a **gap**.
 
+## Capabilities
+
+This skill names **operations**, not tools: use the Sitecore tools available to you for each one.
+
+| Operation | Used in | Kind |
+|---|---|---|
+| {{Read an item by path or ID, with fields and children}} | step {{N}} | read |
+| {{Create a page from template X under parent Y, with field values}} | step {{N}} | **write** |
+| {{Add component Z to placeholder P, after a given component, with a new datasource}} | step {{N}} | **write** |
+| {{Update several fields of one item in one operation}} | step {{N}} | **write** |
+
+Rules for every write: only in step {{N}}, only on the confirmed target and the items created for it; set all page fields in the create call when the tool accepts them (one page version); if the platform asks for approval, ask the user once. Known errors and their fallback: adding a component with field values fails with "Argument parsing failed" → add it without fields, then set its fields with one update on the returned datasource.
+
 ## Tools
 
 Tools load on demand: load these namespaces with `ToolSearch` in step 1.
@@ -46,7 +60,7 @@ The **write tools** are `{{tool}}` and `{{tool}}`, both in `{{namespace}}`. Call
 
 ## Process
 
-1. **Load tools and context.** Load the namespaces in *Tools* with `ToolSearch`. If `{{required namespace}}` does not load, stop and tell the user: "{{exact message, including where to enable it}}". {{Read the brand context / Brand Kit.}} Done when {{…}}.
+1. **Load tools and context.** Classic UI: load the namespaces in *Tools* with `ToolSearch`. New UI: confirm the operations in *Capabilities*. If {{a required capability}} is missing, stop and tell the user: "{{exact message, including where to enable it}}". {{Read the brand context / Brand Kit.}} Done when {{…}}.
 
 2. **{{Research / read input}}.** {{…}} Done when you have {{a dossier of N facts, each with its source}}.
 

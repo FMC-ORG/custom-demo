@@ -4,7 +4,8 @@
 // against the live endpoint).
 //
 // Usage (from examples/basic-nextjs, dev server running):
-//   node .agents/skills/sitecore-search/scripts/collection-verify.mjs [baseUrl] [--skip-latest]
+//   node .agents/skills/sitecore-search/scripts/collection-verify.mjs [baseUrl] [--skip-latest] [--require-search-features]
+//   --require-search-features: fail if Related is missing.
 //   --skip-latest: Home placement declined; still verify Related on the article.
 //
 // Screenshot lands in .tmp-search-verify/. Selectors are scoped to
@@ -40,7 +41,8 @@ const cards = component.locator('h3');
 
 const checkLatest = !process.argv.includes('--skip-latest');
 const count = checkLatest ? await component.count() : 0;
-if (checkLatest) record('component-present', count === 1, `section.search-collection count: ${count}`);
+if (checkLatest) record('component-present', count === 1, `Latest section.search-collection count: ${count}`);
+else console.log('SKIP latest — Home placement declined (--skip-latest)');
 
 if (count === 1) {
   const headingText = (await heading.textContent())?.trim() ?? '';
@@ -78,10 +80,10 @@ const relatedPath = '/Articles/One-To-One-Personalization-At-Scale';
 await page.goto(`${baseUrl}${relatedPath}`, { waitUntil: 'load' });
 await page.waitForTimeout(3000);
 const related = page.locator('section.search-collection');
-// Related articles are optional (SearchCollection with RelatedToCurrentPage in the
-// article partial design). Skip, don't fail, when the article page has no strip.
 if ((await related.count()) === 0) {
-  record('related', true, 'skipped: no SearchCollection on the article page (Related articles not placed)');
+  const detail = 'No Related articles collection on the article page';
+  if (process.argv.includes('--require-search-features')) record('related', false, detail);
+  else console.log(`SKIP related — ${detail}`);
 } else {
   const relatedHeading = (await related.locator('h2').textContent().catch(() => ''))?.trim() ?? '';
   const relatedTitles = (await related.locator('h3').allTextContents()).map((t) => t.trim());

@@ -120,10 +120,9 @@ Align the extractor's sections (by DOM order) with the build plan's sections (by
 1. For each build plan section, look at its `content.Title` or `description`
 2. Find the extracted section whose `headings[0].text` best matches
 3. If headings match clearly → high confidence alignment
-4. If no heading match → use position order (build plan position N ≈ extractor position N)
-5. If ambiguous → use the build plan's `description` and `variantReason` as disambiguation hints
+4. Use DOM order only as a hint. Check the plan's `description`, links and `variantReason` to distinguish similar sections. If still ambiguous, flag the gap rather than borrowing another section's content.
 
-Most corporate sites have DOM order = visual order. Edge cases (CSS reordering, absolute positioning) are rare.
+Keep one entry per approved `position`. For repeated components, give each datasource a distinct `datasourceItemName` (e.g. "Client - CTA Join" and "Client - CTA Contact").
 
 ### Step 3 — Translate content to English
 

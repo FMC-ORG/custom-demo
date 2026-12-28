@@ -14,7 +14,8 @@
  *      Server-rendered links only — search cards render client-side; the search
  *      protocols below open those in a browser.
  *   4. --client reads the Search decision from demo-progress.yaml. Approval requires
- *      /Articles and the browser protocols; exclusion leaves only the normal page sweep.
+ *      /Articles, facets, Related and Latest (unless declined on Home), plus typeahead.
+ *      Exclusion leaves only the normal page sweep.
  *      Without a decision, auto-detect Search by /Articles. --skip-search skips browser
  *      protocols only. Skips are listed separately; ok covers executed checks only.
  *
@@ -73,6 +74,11 @@ if (demoDir) {
       process.exit(1);
     }
   }
+}
+
+if (search?.included != null && typeof search.included !== 'boolean') {
+  console.error('Invalid demo-progress.yaml: phases.phase6_5_search.included must be a boolean (true or false), null or omitted.');
+  process.exit(1);
 }
 
 const results = [];
@@ -136,9 +142,9 @@ record('sweep', 'linked-pages', paths.length > 0 && broken.length === 0, broken.
 
 // 4: search protocols. An approved route is required even outside the linked-page sweep.
 const skipped = [];
-const skipSearch = (detail) => {
-  skipped.push({ group: 'search', name: 'protocols', detail });
-  console.log(`SKIP [search] protocols — ${detail}`);
+const skipSearch = (detail, name = 'protocols') => {
+  skipped.push({ group: 'search', name, detail });
+  console.log(`SKIP [search] ${name} — ${detail}`);
 };
 if (search?.included === true && !hasArticles) {
   record('search', '/Articles', false, articlesError);
@@ -151,10 +157,13 @@ if (search?.included === true && !hasArticles) {
 } else {
   for (const script of ['search-verify', 'collection-verify', 'typeahead-verify']) {
     const command = [`.agents/skills/sitecore-search/scripts/${script}.mjs`, base];
-    if (script === 'collection-verify' && search?.included === true && search.homePlacement === 'none')
-      command.push('--skip-latest');
+    if (search?.included === true && script !== 'typeahead-verify') {
+      command.push('--require-search-features');
+      if (script === 'collection-verify' && search.homePlacement === 'none') command.push('--skip-latest');
+    }
     const run = spawnSync(process.execPath, command, { encoding: 'utf8', timeout: 600000 });
     const output = `${run.stdout || ''}${run.stderr || ''}`;
+    for (const [, name, detail] of output.matchAll(/^SKIP (\S+) — (.+)$/gm)) skipSearch(detail, name);
     const counts = parsePassed(output);
     const failures = output.split('\n').filter((l) => l.startsWith('FAIL')).slice(0, 3);
     record(

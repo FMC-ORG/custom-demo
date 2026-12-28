@@ -94,14 +94,78 @@ test('protocol output is summarized from the last "N/M passed" line', () => {
 const cli = path.resolve(__dirname, '../../../.agents/skills/sitecore-build-demo/scripts/verify-demo.mjs');
 const protocols = ['search-verify', 'collection-verify', 'typeahead-verify'];
 
-// Run the real CLI with a fixture fetch and stand-in browser scripts in an isolated app.
-function verify({ included, homePlacement = 'after-hero', articles = 200, link = '/About', urlOnly = false, skip = false }) {
+// Self-reference the fixture package as 'playwright' so the real protocols run offline.
+function fakePlaywright(missing) {
+  return `
+    import { writeFileSync } from 'node:fs';
+    import { basename } from 'node:path';
+    writeFileSync(basename(process.argv[1], '.mjs') + '.called', '');
+    const missing = ${JSON.stringify(missing)};
+    const cards = ['First', 'Second', 'Third'];
+    const counts = { AI: 2, Personalization: 3, Engineering: 4, Security: 2, Design: 2 };
+    let url;
+    const query = () => url.searchParams.get('q');
+    const topics = () => url.searchParams.get('ArticleTopic')?.split('|') ?? [];
+    const page = {
+      goto(value) {
+        url = new URL(value);
+        if (url.origin !== 'https://demo.example') throw new Error('Unexpected URL: ' + value);
+      },
+      url: () => url.href,
+      on() {}, waitForTimeout() {}, screenshot() {}, waitFor() {},
+      locator(selector) {
+        switch (selector) {
+          case 'section.search-results': return page;
+          case 'section.search-collection':
+            return { ...page, count: () => Number(!missing.includes(url.pathname === '/' ? 'latest' : 'related')) };
+          case 'h2': return { textContent: async () => url.pathname === '/' ? 'Latest Articles' : 'Related articles' };
+          case 'h3': return { allTextContents: () => !query() ? cards : query() === 'canary' ? ['Canary Releases'] : [] };
+          case 'p.text-sm': return { allTextContents: () => ['2026-03-01', '2026-02-01', '2026-01-01'] };
+          case 'a': return {
+            evaluateAll: () => cards.map((title) => '/Articles/' + title),
+            first: () => ({ getAttribute: async () => '/Articles/Canary-Releases-Explained' }),
+          };
+          case '[role="search"] input': return {
+            inputValue: query,
+            fill: () => url.searchParams.delete('q'),
+            pressSequentially: (value) => url.searchParams.set('q', value),
+          };
+          case 'p[aria-live="polite"]': return { textContent: () => {
+            if (query()) return query() === 'canary' ? '1 result' : '0 results';
+            return (topics().reduce((sum, topic) => sum + counts[topic], 0) || 13) + ' results';
+          } };
+          case '[data-testid="facet-sidebar"]': return { ...page, count: () => Number(!missing.includes('facets')) };
+          case 'label': return { allTextContents: () => Object.keys(counts) };
+          default: throw new Error('Unexpected selector: ' + selector);
+        }
+      },
+      getByText: (text) => ({ count: () => Number(text === 'Topic') }),
+      getByRole(role, options) {
+        if (role === 'alert') return { first: () => ({ isVisible: async () => false }) };
+        if (role === 'button') return { click: () => url.searchParams.delete('ArticleTopic') };
+        const topic = Object.keys(counts).find((value) => options.name.test(value));
+        return {
+          evaluate: () => String(counts[topic]),
+          check: () => url.searchParams.set('ArticleTopic', [...topics(), topic].join('|')),
+          isChecked: () => topics().includes(topic),
+        };
+      },
+    };
+    export const chromium = { launch: () => ({ newPage: () => page, close() {} }) };
+  `;
+}
+
+function verify({ included, homePlacement = 'after-hero', articles = 200, link = '/About', urlOnly = false, skip = false, missing = [] }) {
   const showcaseUrl = 'https://demo.example';
   const home = `${noindexHtml}<a href="${link}">Page</a>`;
   const cwd = makeApp({
+    'package.json': { name: 'playwright', exports: './playwright.mjs' },
+    'playwright.mjs': fakePlaywright(missing),
     'docs/ai/demos/acme/setup.json': { showcaseUrl },
     'offline.mjs': `
+      import { writeFileSync } from 'node:fs';
       globalThis.fetch = async (url) => {
+        writeFileSync('fetched', url);
         switch (new URL(url).pathname) {
           case '/': return new Response(${JSON.stringify(home)}, { headers: { 'x-robots-tag': 'noindex' } });
           case '/robots.txt': return new Response(${JSON.stringify(demoRobots)});
@@ -120,17 +184,15 @@ function verify({ included, homePlacement = 'after-hero', articles = 200, link =
     if (included !== undefined) {
       writeFiles(cwd, {
         'docs/ai/demos/acme/demo-progress.yaml':
-          `phases:\n  phase6_5_search:\n    included: ${included}\n    homePlacement: ${homePlacement}\n`,
+          `phases:\n  phase6_5_search:\n    included: ${JSON.stringify(included)}\n    homePlacement: ${homePlacement}\n`,
       });
     }
     for (const script of protocols) {
-      writeFiles(cwd, {
-        [`.agents/skills/sitecore-search/scripts/${script}.mjs`]: `
-          import { writeFileSync } from 'node:fs';
-          writeFileSync('${script}.json', JSON.stringify(process.argv.slice(2)));
-          console.log('1/1 passed');
-        `,
-      });
+      const file = `.agents/skills/sitecore-search/scripts/${script}.mjs`;
+      const source = script === 'typeahead-verify'
+        ? "import 'playwright'; console.log('1/1 passed');"
+        : read(path.resolve(__dirname, '../../..'), file);
+      writeFiles(cwd, { [file]: source });
     }
     const args = urlOnly ? [showcaseUrl] : ['--client', 'acme'];
     if (skip) args.push('--skip-search');
@@ -139,11 +201,11 @@ function verify({ included, homePlacement = 'after-hero', articles = 200, link =
       ['--import', './offline.mjs', cli, ...args, '--out', 'result.json'],
       { cwd, encoding: 'utf8' },
     );
+    if (run.status === 1) return { exit: 1, stderr: run.stderr, fetched: exists(cwd, 'fetched') };
     if (![0, 2].includes(run.status)) throw new Error(run.stderr || String(run.error));
     const result = JSON.parse(read(cwd, 'result.json'));
-    const calls = protocols.filter((script) => exists(cwd, `${script}.json`));
-    const collection = calls.includes('collection-verify') && JSON.parse(read(cwd, 'collection-verify.json'));
-    return { exit: run.status, ...result, calls, collection, search: result.results.filter((r) => r.group === 'search') };
+    const calls = protocols.filter((script) => exists(cwd, `${script}.called`));
+    return { exit: run.status, stdout: run.stdout, ...result, calls, search: result.results.filter((r) => r.group === 'search') };
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -169,14 +231,46 @@ test.each([{ included: true }, { included: undefined }, { included: null }, { in
     const result = verify(options);
     expect(result.exit).toBe(0);
     expect(result.search.map((r) => r.name)).toEqual(protocols);
-    expect(result.collection).toEqual(['https://demo.example']);
+    expect(result.skipped).toEqual([]);
+    expect(result.search.map((r) => r.detail)).toEqual(['12/12 passed', '9/9 passed', '1/1 passed']);
   },
 );
 
-test('declining Latest on Home keeps all Search protocols, including Related', () => {
-  expect(verify({ included: true, homePlacement: 'none' })).toMatchObject({
-    exit: 0, calls: protocols, collection: ['https://demo.example', '--skip-latest'],
+test.each(['true', 'false', 0, 1, {}, []])('invalid included (%j) fails before any request', (included) => {
+  expect(verify({ included, articles: 500 })).toMatchObject({
+    exit: 1, fetched: false, stderr: expect.stringContaining('phases.phase6_5_search.included'),
   });
+});
+
+test.each([
+  ['facets', 'search-verify', 'FAIL facets'],
+  ['related', 'collection-verify', 'FAIL related'],
+  ['latest', 'collection-verify', 'FAIL component-present'],
+])('approved Search fails without %s', (feature, script, failure) => {
+  const result = verify({ included: true, missing: [feature] });
+  expect(result).toMatchObject({ exit: 2, ok: false, skipped: [] });
+  expect(result.search.filter((r) => !r.pass)).toMatchObject([{ name: script, detail: expect.stringContaining(failure) }]);
+});
+
+test('declining Latest on Home keeps all Search protocols, including Related', () => {
+  const options = { included: true, homePlacement: 'none' };
+  expect(verify({ ...options, missing: ['latest'] })).toMatchObject({
+    exit: 0, calls: protocols, skipped: [{ name: 'latest' }],
+  });
+  const missing = verify({ ...options, missing: ['latest', 'related', 'facets'] });
+  expect(missing).toMatchObject({ exit: 2, ok: false, skipped: [{ name: 'latest' }] });
+  expect(missing.stdout).toContain('FAIL related');
+  expect(missing.stdout).toContain('FAIL facets');
+});
+
+test.each([{}, { included: null }, { urlOnly: true }])('optional omissions are reported but never counted as passes (%j)', (options) => {
+  const result = verify({ ...options, missing: ['facets', 'related'] });
+  expect(result).toMatchObject({
+    exit: 0, ok: true, skipped: [{ group: 'search', name: 'facets' }, { group: 'search', name: 'related' }],
+  });
+  expect(result.search.map((r) => r.detail)).toEqual(['7/7 passed', '7/7 passed', '1/1 passed']);
+  expect(result.stdout).toContain('SKIP [search] facets');
+  expect(result.stdout).toContain('SKIP [search] related');
 });
 
 test.each([{}, { included: null }, { urlOnly: true }])('auto-detection tolerates absent /Articles (%j)', (options) => {

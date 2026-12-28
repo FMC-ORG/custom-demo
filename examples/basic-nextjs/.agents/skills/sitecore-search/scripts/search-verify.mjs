@@ -2,7 +2,8 @@
 // rendered page — the four-point protocol from spec #45.
 //
 // Usage (from examples/basic-nextjs, dev server running):
-//   node .agents/skills/sitecore-search/scripts/search-verify.mjs [baseUrl]
+//   node .agents/skills/sitecore-search/scripts/search-verify.mjs [baseUrl] [--require-search-features]
+//   --require-search-features: fail if the facet sidebar is missing.
 //
 // Screenshots land in .tmp-search-verify/.
 // All selectors are scoped to section.search-results so a lingering V2
@@ -11,7 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
-const baseUrl = process.argv[2] ?? 'http://localhost:3000';
+const baseUrl = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'http://localhost:3000';
 const outDir = '.tmp-search-verify';
 mkdirSync(outDir, { recursive: true });
 
@@ -118,9 +119,10 @@ const facetCount = (value) =>
 await page.goto(`${baseUrl}/Articles`, { waitUntil: 'domcontentloaded' });
 await component.waitFor({ timeout: 15000 });
 await readState();
-// Facets are optional per datasource (Facets field). Skip, don't fail, when none are configured.
 if ((await sidebar.count()) === 0) {
-  record('facets', true, 'skipped: no facet sidebar (Facets field empty on this datasource)');
+  const detail = 'No facet sidebar on /Articles';
+  if (process.argv.includes('--require-search-features')) record('facets', false, detail);
+  else console.log(`SKIP facets — ${detail}`);
 } else {
   const facetValues = (await sidebar.locator('label').allTextContents()).map((t) => t.trim());
   record(

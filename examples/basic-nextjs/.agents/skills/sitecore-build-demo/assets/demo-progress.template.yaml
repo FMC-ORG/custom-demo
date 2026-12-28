@@ -81,10 +81,11 @@ exceptions: []
 recovery: {}
 
 # Per-section tracking for Phase 3 (content population) and Phase 6 (assembly)
-# Each section maps to a build-plan position
+# Projected positions follow execution order, not necessarily the full design.
 sections:
   # Example:
-  # - position: 1
+  # - key: announcement
+  #   position: 1
   #   componentName: "AnnouncementBar"
   #   kind: "simple"
   #   phase3:

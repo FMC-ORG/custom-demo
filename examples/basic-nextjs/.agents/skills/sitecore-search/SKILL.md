@@ -62,7 +62,7 @@ Working records go to `--directory`: `docs/ai/demos/<client>/search-setup` in a 
    It reads published articles from Edge and pushes them to the source.
    - *Done when* every article succeeded, and the option probes from `references/push-source-setup.md` step 8 answer HTTP 200.
    - Rerun it after any article change: the index doesn't follow publishing.
-8. **Verify:** `verify-demo.mjs <url>` (`.agents/skills/sitecore-build-demo/scripts/`), or the 3 browser protocols below.
+8. **Verify:** for a demo run `verify-demo.mjs --client <client>` (`.agents/skills/sitecore-build-demo/scripts/`) to enforce the approved features. Standalone `verify-demo.mjs <url>` auto-detects Search and treats missing facets and Related as optional.
    - *Done when* everything passes.
 
 ### Rules that bite

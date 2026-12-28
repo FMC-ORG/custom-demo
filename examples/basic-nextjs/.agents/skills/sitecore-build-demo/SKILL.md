@@ -43,10 +43,10 @@ Phases 2 and 2.5 use two subskills with a strict **file-in → file-out** contra
 | Subskill | Reads | Writes |
 |---|---|---|
 | `sitecore-analyze-site` | screenshot(s), theme YAML, component registry | `build-plan.yaml`, `build-plan-summary.md` |
-| `sitecore-map-content` | `build-plan.yaml`, `extracted-content.json` | `content-map.yaml` |
+| `sitecore-map-content` | `build-plan.yaml`, `extracted-content.json`, manifest field definitions | `content-map.yaml` |
 
-- **If your tool has subagents** (Claude Code: `sitecore-analyze-site`, `sitecore-map-content` in `.claude/agents/`), delegate to the subagent, passing the client folder and input file paths. This keeps screenshots and the extracted JSON out of the main context.
-- **Otherwise** (Pi, Cursor), read and follow `.agents/skills/<subskill>/SKILL.md` inline.
+- **With native subagents** (Claude Code: `.claude/agents/`), delegate to the corresponding subagent with the client folder and input paths.
+- **Otherwise** (Pi, Cursor), read and follow `.agents/skills/<subskill>/SKILL.md` inline. Pi can optionally delegate just the Phase 2.5 mapper through Herdr (see Step 2 below).
 - Either way, continue only once the output files exist on disk, and read them from disk — never rely on the subagent's chat summary.
 
 ## Full workflow
@@ -176,27 +176,18 @@ The `extracted-content.json` contains:
 - Source language detection
 - Background color hints per section
 
-**Step 2 — Run the `sitecore-map-content` subskill** (see **Subskill handoff** above). Inputs: `build-plan.yaml`, `extracted-content.json`, client name. Output: `docs/ai/demos/<client-kebab>/content-map.yaml`.
+**Step 2 — Run `sitecore-map-content`** (see **Subskill handoff**). Give the mapper the client name, exact input/output paths and current UTC time for `client.mappedAt`. For screenshot-only builds or failed extraction use the approved plan's content, mark `contentSource: "screenshot"` and report reduced accuracy. Never use a stale extraction.
 
-The agent reads the build plan + extracted content and:
-1. Matches extracted DOM sections to build plan sections (using headings as anchors)
-2. **Translates all content to English** (if source language is not English)
+**Optional Pi delegation — Phase 2.5 mapper only:**
 
-> **HARD RULE: All demo content must be created in English (en), regardless of source page language.**
-> Never create datasource items in the source language (Greek, Spanish, French, etc.) even if the screenshot shows non-English text. Always translate to natural English.
-> This rule exists because demos are shown to English-speaking stakeholders. Creating in the source language then translating back wastes two round-trips of MCP calls.
-3. Maps content to specific Sitecore component fields
-4. Handles field types (plain text vs Rich Text vs General Link vs Image)
-5. Outputs `docs/ai/demos/<client-kebab>/content-map.yaml`
+1. Default to inline. Delegate only with user opt-in, an approved plan, successful extraction and **one writer** for a new map. On resume preserve existing maps (including projected datasource IDs), plans and journals; follow **Resume a demo build** instead of regenerating them.
+2. Check the actual Herdr and Pi capabilities. Require an independent ephemeral process in the same workspace and app directory, only `read` and `write` effective, no MCP and a way to confirm exit. If unavailable, run inline. For the CLI, check `HERDR_ENV=1`, `herdr pane current --current` and `pi --help`. **`--tools` alone can retain MCP.**
+3. Pass the Step 2 inputs by path, not file contents, credentials or conversation history. Require the worker to follow `.agents/skills/sitecore-map-content/SKILL.md` in full and write **only** the client's `content-map.yaml`. For the CLI:
+   - `herdr pane split --current --direction right --cwd "$PWD" --no-focus` → take the returned pane ID.
+   - Use `herdr pane run` on that pane with `pi -p --no-session --no-extensions --no-mcp --tools read,write --no-context-files --no-skills --no-prompt-templates` followed by the safely quoted prompt.
+4. Wait for the foreground command's exit status (print `$?` immediately after Pi and check `herdr pane process-info`). Submission, a reply or a file appearing isn't completion. Check that only the intended map changed: tool selection isn't a filesystem sandbox. If ownership is uncertain or unrelated files changed, stop. On failure, timeout or invalid output, confirm termination **before** retrying inline with the same inputs. Replace only this attempt's failed map.
 
-The content map is the input for Phase 3 — it contains exact field values ready to write to Sitecore.
-
-**Why this phase exists:** Phase 2 extracts approximate content from screenshots (good enough for the build plan). Phase 2.5 extracts precise content from the DOM (needed for accurate datasource population). The extractor also captures links, image URLs, and content that isn't visible in screenshots (below the fold, inside accordions, etc.).
-
-**If the extractor fails** (site blocks headless browsers, requires auth):
-- Fall back to the build plan's screenshot-extracted content
-- Set `contentSource: "screenshot"` in the content map
-- Note reduced accuracy in the summary
+**Coordinator gate before Phase 3 (all modes):** Read and parse `content-map.yaml` from disk. Check client, summary counts, one row per approved position, component identity, kind and distinct datasource names for repeats. Check manifest field names/types, ordered `children` and `imageFields`. **All demo content must be in English**, including link labels and alt text. Spot-check against the source, especially repeated components. Reject missing or inconsistent maps. Only the coordinator marks `phases.phase2_5_content` complete, after validation.
 
 ### Phase 3 — Populate content for template components
 

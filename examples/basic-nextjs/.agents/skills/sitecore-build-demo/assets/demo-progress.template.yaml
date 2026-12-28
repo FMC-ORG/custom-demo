@@ -68,6 +68,10 @@ phases:
     datasourcesWired: 0
     totalComponents: 0
 
+  phase6_5_search:
+    included: null          # Phase 2 decision: true | false; only true runs Phase 6.5
+    homePlacement: null     # after-hero | none | agreed manual position
+
   phase7_summary:
     status: "pending"       # pending | complete
 

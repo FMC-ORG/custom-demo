@@ -13,12 +13,14 @@
  *   3. page sweep: every same-origin page linked from Home (and /Articles) answers < 400.
  *      Server-rendered links only — search cards render client-side; the search
  *      protocols below open those in a browser.
- *   4. search protocols (sitecore-search scripts) when the site has /Articles; they skip
- *      facets/related checks that are not configured
+ *   4. --client reads the Search decision from demo-progress.yaml. Approval requires
+ *      /Articles and the browser protocols; exclusion leaves only the normal page sweep.
+ *      Without a decision, auto-detect Search by /Articles. --skip-search skips browser
+ *      protocols only. Skips are listed separately; ok covers executed checks only.
  *
  * url defaults to showcaseUrl in docs/ai/demos/<client>/setup.json. The result is written to
  * docs/ai/demos/<client>/verify-result.json (gitignored) or .tmp-search-verify/verify-result.json.
- * Exit codes: 0 = all passed, 2 = failures, 1 = usage/setup error.
+ * Exit codes: 0 = executed checks passed, 2 = failures, 1 = usage/setup error.
  */
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -26,6 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 
 const require = createRequire(import.meta.url);
+const yaml = require('js-yaml');
 const { checkIndexingPolicy, extractInternalLinks, parsePassed } = require('./lib/verify-demo.cjs');
 
 const args = process.argv.slice(2);
@@ -41,10 +44,11 @@ if (args.includes('--help')) {
 }
 
 const client = opt('client');
+const demoDir = client && join('docs/ai/demos', client);
 let base = positional[0];
-if (!base && client) {
+if (!base && demoDir) {
   try {
-    base = JSON.parse(readFileSync(join('docs/ai/demos', client, 'setup.json'), 'utf8')).showcaseUrl;
+    base = JSON.parse(readFileSync(join(demoDir, 'setup.json'), 'utf8')).showcaseUrl;
   } catch {
     // reported below
   }
@@ -56,7 +60,20 @@ if (!base) {
 base = base.replace(/\/$/, '');
 const out =
   opt('out') ||
-  (client ? join('docs/ai/demos', client, 'verify-result.json') : '.tmp-search-verify/verify-result.json');
+  (demoDir ? join(demoDir, 'verify-result.json') : '.tmp-search-verify/verify-result.json');
+
+let search;
+if (demoDir) {
+  try {
+    const progress = yaml.load(readFileSync(join(demoDir, 'demo-progress.yaml'), 'utf8'));
+    search = progress?.phases?.phase6_5_search;
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.error('Cannot read demo-progress.yaml to determine the Search decision.');
+      process.exit(1);
+    }
+  }
+}
 
 const results = [];
 const record = (group, name, pass, detail) => {
@@ -90,15 +107,16 @@ try {
 // 3: page sweep — Home links, plus /Articles links when it exists (demo navs often link
 // off-site, so Home alone can be nearly empty)
 const maxPages = Number(opt('max-pages') || 25);
-let articlesHtml = '';
-let hasArticles = false;
+let articlesHtml = null;
+let articlesError;
 try {
   const articles = await get('/Articles');
-  hasArticles = articles.ok;
-  if (hasArticles) articlesHtml = await articles.text();
-} catch {
-  // treated as absent
+  if (articles.ok) articlesHtml = await articles.text();
+  else articlesError = `HTTP ${articles.status}`;
+} catch (error) {
+  articlesError = `${error.name}: ${error.message}`;
 }
+const hasArticles = articlesHtml !== null;
 const paths = [
   ...new Set([
     ...extractInternalLinks(homeHtml, base, maxPages),
@@ -116,29 +134,35 @@ for (const path of paths) {
 }
 record('sweep', 'linked-pages', paths.length > 0 && broken.length === 0, broken.length ? broken.join(', ') : `${paths.length} pages < 400`);
 
-// 4: search protocols
-if (args.includes('--skip-search')) {
-  record('search', 'protocols', true, 'skipped (--skip-search)');
+// 4: search protocols. An approved route is required even outside the linked-page sweep.
+const skipped = [];
+const skipSearch = (detail) => {
+  skipped.push({ group: 'search', name: 'protocols', detail });
+  console.log(`SKIP [search] protocols — ${detail}`);
+};
+if (search?.included === true && !hasArticles) {
+  record('search', '/Articles', false, articlesError);
+} else if (args.includes('--skip-search')) {
+  skipSearch(search?.included === true ? 'Search requested but not verified (--skip-search)' : '--skip-search');
+} else if (search?.included === false) {
+  skipSearch('Search excluded in Phase 2');
+} else if (!hasArticles) {
+  skipSearch(`/Articles unavailable: ${articlesError}`);
 } else {
-  if (!hasArticles) {
-    record('search', 'protocols', true, 'skipped: no /Articles page');
-  } else {
-    for (const script of ['search-verify', 'collection-verify', 'typeahead-verify']) {
-      const run = spawnSync(
-        process.execPath,
-        [`.agents/skills/sitecore-search/scripts/${script}.mjs`, base],
-        { encoding: 'utf8', timeout: 600000 },
-      );
-      const output = `${run.stdout || ''}${run.stderr || ''}`;
-      const counts = parsePassed(output);
-      const failures = output.split('\n').filter((l) => l.startsWith('FAIL')).slice(0, 3);
-      record(
-        'search',
-        script,
-        run.status === 0,
-        counts ? `${counts.passed}/${counts.total} passed${failures.length ? ` — ${failures.join(' | ')}` : ''}` : `exit ${run.status}: ${output.trim().split('\n').slice(-2).join(' ')}`,
-      );
-    }
+  for (const script of ['search-verify', 'collection-verify', 'typeahead-verify']) {
+    const command = [`.agents/skills/sitecore-search/scripts/${script}.mjs`, base];
+    if (script === 'collection-verify' && search?.included === true && search.homePlacement === 'none')
+      command.push('--skip-latest');
+    const run = spawnSync(process.execPath, command, { encoding: 'utf8', timeout: 600000 });
+    const output = `${run.stdout || ''}${run.stderr || ''}`;
+    const counts = parsePassed(output);
+    const failures = output.split('\n').filter((l) => l.startsWith('FAIL')).slice(0, 3);
+    record(
+      'search',
+      script,
+      run.status === 0,
+      counts ? `${counts.passed}/${counts.total} passed${failures.length ? ` — ${failures.join(' | ')}` : ''}` : `exit ${run.status}: ${output.trim().split('\n').slice(-2).join(' ')}`,
+    );
   }
 }
 
@@ -151,8 +175,9 @@ const summary = {
   total: results.length,
   ok: failed.length === 0,
   results,
+  skipped,
 };
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, `${JSON.stringify(summary, null, 2)}\n`);
-console.log(`\n${summary.passed}/${summary.total} passed. Result: ${out}`);
+console.log(`\n${summary.passed}/${summary.total} passed. ${skipped.length} skipped. Result: ${out}`);
 process.exit(failed.length ? 2 : 0);

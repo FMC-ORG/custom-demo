@@ -4,7 +4,8 @@
 // against the live endpoint).
 //
 // Usage (from examples/basic-nextjs, dev server running):
-//   node .agents/skills/sitecore-search/scripts/collection-verify.mjs [baseUrl]
+//   node .agents/skills/sitecore-search/scripts/collection-verify.mjs [baseUrl] [--skip-latest]
+//   --skip-latest: Home placement declined; still verify Related on the article.
 //
 // Screenshot lands in .tmp-search-verify/. Selectors are scoped to
 // section.search-collection so other components on the page cannot
@@ -13,7 +14,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
-const baseUrl = process.argv[2] ?? 'http://localhost:3000';
+const baseUrl = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'http://localhost:3000';
 const outDir = '.tmp-search-verify';
 mkdirSync(outDir, { recursive: true });
 
@@ -37,10 +38,11 @@ const component = page.locator('section.search-collection');
 const heading = component.locator('h2');
 const cards = component.locator('h3');
 
-const componentPresent = (await component.count()) === 1;
-record('component-present', componentPresent, `section.search-collection count: ${await component.count()}`);
+const checkLatest = !process.argv.includes('--skip-latest');
+const count = checkLatest ? await component.count() : 0;
+if (checkLatest) record('component-present', count === 1, `section.search-collection count: ${count}`);
 
-if (componentPresent) {
+if (count === 1) {
   const headingText = (await heading.textContent())?.trim() ?? '';
   record('heading', headingText === 'Latest Articles', `heading: "${headingText}"`);
 
@@ -65,11 +67,9 @@ if (componentPresent) {
     hrefs.length === 3 && hrefs.every((h) => /^\/Articles\/[A-Za-z0-9-]+$/.test(h)),
     `links: [${hrefs.join(' | ')}]`
   );
-}
 
-if (componentPresent) {
   await component.screenshot({ path: `${outDir}/collection-home.png` });
-} else {
+} else if (checkLatest) {
   await page.screenshot({ path: `${outDir}/collection-home.png`, fullPage: false });
 }
 

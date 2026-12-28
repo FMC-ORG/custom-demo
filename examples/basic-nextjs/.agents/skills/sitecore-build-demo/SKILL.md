@@ -148,9 +148,9 @@ Present the **build plan summary** to the user and STOP. The SE reads the summar
 2. "Do you want pixel-perfect custom variants for each component (Phase 5.5), or are the generic template variants sufficient?"
 3. "Include search (Phase 6.5): articles, facets, related articles, header suggestions, and Latest Articles on Home (after the hero, at a position you name, or none)?"
 
-Before asking these two questions, inspect the actual target page and Header/Footer partial designs through marketer MCP. Record their paths, item IDs, rendering and instance IDs, current datasources and known/unknown usage in `targetPage.sharedPartialDesigns`. Show this shared impact in the summary. Approval includes automatic datasource wiring, not a separate leave/switch question. If another client's branded experience is found, pause for explicit repurposing confirmation before any client-content/shared-design writes. Ordinary starter content alone does not require this extra confirmation. Record `targetReview` in the approved plan, classify it as `fresh`, `starter` or `existing-client`, and require `repurposeApproved: true` for the last case. Do not add/remove/replace partial-design components unless the approved plan says so: to apply client Header/Footer variants, propose `sharedDesign.replace: true` for each healthy shared instance and name the instance to be removed and the pages affected (ADR 0009). That approval is the removal confirmation.
+Before asking these three questions, inspect the actual target page and Header/Footer partial designs through marketer MCP. Record their paths, item IDs, rendering and instance IDs, current datasources and known/unknown usage in `targetPage.sharedPartialDesigns`. Show this shared impact in the summary. Approval includes automatic datasource wiring, not a separate leave/switch question. If another client's branded experience is found, pause for explicit repurposing confirmation before any client-content/shared-design writes. Ordinary starter content alone does not require this extra confirmation. Record `targetReview` in the approved plan, classify it as `fresh`, `starter` or `existing-client`, and require `repurposeApproved: true` for the last case. Do not add/remove/replace partial-design components unless the approved plan says so: to apply client Header/Footer variants, propose `sharedDesign.replace: true` for each healthy shared instance and name the instance to be removed and the pages affected (ADR 0009). That approval is the removal confirmation.
 
-Record the Phase 5.5 decision in `demo-progress.yaml` (`phases.phase5_5_variants.skippedReason` if declined), and the Phase 6.5 decision as `phases.phase6_5_search` (`included`, `homePlacement`).
+Record the Phase 5.5 decision in `demo-progress.yaml` (`phases.phase5_5_variants.skippedReason` if declined). Set `phases.phase6_5_search.included` to `true` for approved Search or `false` for excluded Search. Record `homePlacement` alongside it and preserve both on resume. A missing or null decision is not approval, even if the source or `/Articles` exists.
 
 The user must say "approved", "go ahead", "looks good", or equivalent before Phase 2.5 begins. If the user requests changes, update the plan and re-present.
 
@@ -319,7 +319,7 @@ This phase bridges the gap between "same colors" (Phase 4 CSS variables) and "lo
 5. Automatically wire approved Header/Footer partial-design targets using the journaled helper. Verify exact instance/rendering identity and expected pre-write datasource, preserve parameters and unrelated components, and record previous datasource IDs. Missing/incompatible/ambiguous targets block wiring and require a separate repair decision. Never silently treat unresolved mandatory wiring as an optional manual task. With `sharedDesign.replace: true` and a `variant`, the helper instead replaces the instance: variant first → add after the old instance → restore order → wire the client datasource → remove the old instance, each journaled and verified. If the variant cannot be applied it falls back to the datasource switch. Report the auto-created datasource for manual cleanup.
 6. **Variants are applied automatically for added instances.** Set each section's `variant` (the Variant Definition name, e.g. `ClientHero`) in the execution plan; Phase 5.5 must have created it before assembly. Just before each add the helper sorts that variant first in `Presentation/Headless Variants/<componentName>` (a new instance takes the first variant), checks the instance's `FieldNames`, then restores the folder order. Reused instances (`existingInstanceId`) and shared Header/Footer renderings cannot be changed by MCP; they are replaced when approved (`replace: true`, step 5's `sharedDesign.replace`), otherwise they become manual variant tasks in `assembly-result.json`. After a clean assembly, approved `removeInstances` are removed. List `assembly-result.json` `cleanupDatasources` (placeholder datasources created by each add) as a manual Content Editor cleanup task. Generate `variant-checklist.md` only from those tasks and any `applied: false` instance.
 7. Inspect `assembly-result.json` and all unresolved upstream phase results. A written summary does not turn partial work into completed work. Auto-created local datasource cleanup remains manual, not an automatic delete.
-8. Visual checks through `get_page_screenshot` only work once the demo branch is deployed to the environment's rendering host; before that the preview answers "Preview content is not found or access is denied". Push the demo branch (decision: client work stays on its Demo Branch) and check after the deployment.
+8. Visual checks through `get_page_screenshot` only work once the demo branch is deployed to the environment's rendering host; before that the preview answers "Preview content is not found or access is denied". Leave visual checks pending until Phase 8.
 
 Report component instance IDs, datasource wiring, relative order, exceptions, verified shared-design switches and previous datasources, variant tasks, and unresolved operations. Resume through verified records rather than repeating adds.
 
@@ -330,17 +330,34 @@ Report component instance IDs, datasource wiring, relative order, exceptions, ve
 
 ### Phase 6.5 — Capabilities: search (if approved in Phase 2)
 
-Follow **"Set up search for an environment"** in `.agents/skills/sitecore-search/SKILL.md`, using `--directory docs/ai/demos/<client>/search-setup` and the approved `--home-placement`.
-- Run it after Phase 6, so connect reads the assembled Home and anchors Latest Articles there.
-- The user publishes once at the end, for the build and search together. Then push the articles, redeploy the showcase (it serves cached pages until its next deploy), and verify in Phase 8.
-- Report `seed-result.json` and `connect-result.json` in the summary: `sharedSandboxImages`, `manualPlacements` and `cleanupDatasources` go under Manual Tasks.
-- If the environment has no push source yet, the setup checklist (`.agents/skills/sitecore-search/references/push-source-setup.md`) is a user task. Seeding and connecting can run before it exists, but connect needs the source ID.
+Run only if `phases.phase6_5_search.included` is `true`. Otherwise skip setup and continue to Phase 7. After assembly, follow steps 1–5 of **Set up search for an environment** in `.agents/skills/sitecore-search/SKILL.md` with `--directory docs/ai/demos/<client>/search-setup`.
+
+- Reuse the Start Check source probe if current. A missing source is a user setup task; seed can run without it, connect needs its ID.
+- Let seed do the article reads, gap filling and write verification. Use `seed-result.json` (`created`, `filled`, `unchanged`, `issues`) for its corpus only, not as a count of all CMS articles. No second inventory. Keep the same recovery, hand-off and read-back rules.
+- Pass the approved `--home-placement after-hero` or `--home-placement none` to connect. For a named position use `none` and record that position as a Pages task. Report `seed-result.json` and `connect-result.json`, including `sharedSandboxImages`, `manualPlacements` and `cleanupDatasources` in Manual Tasks.
+- Hand off one publish for the build and Search together. After publishing, follow the search skill's push and showcase redeploy guidance (cached pages); verify once in Phase 8.
 
 ### Phase 7 — Summary
 
 **GATE: summaries must report the actual recovery result.**
 
-Read the upload, population, and assembly result files. Unverified/failed operations keep the automated build **partial**, even when independent sections succeeded. Include each unresolved operation and its affected item/field. Keep expected manual variant, publishing, and visual-QA tasks separate from automated verification. Copy recorded exceptions, including whitespace fallbacks, into Build notes. Never rerun a mutation solely to make the phase counters look complete.
+Read the upload, population and assembly results, plus seed and connect results if Search was approved. Unverified/failed operations keep the automated build **partial**, even when independent sections succeeded. Include each unresolved operation and its affected item/field. Keep expected manual variant, publishing, and visual-QA tasks separate from automated verification. Copy recorded exceptions, including whitespace fallbacks, into Build notes. Never rerun a mutation solely to make the phase counters look complete.
+
+**Verify Layout JSON before summarizing.** After assembly and any Phase 6.5 changes, use the demo session's read-only Marketer tools. Reuse evidence for the same target and language only if still current after the last relevant change.
+
+1. **Targets.** Join `execution-plan.json` `sections` to `assembly-result.json` `instances` one-to-one by `key`. Use the plan's `pageId` for page sections and each `sharedDesign.pageId` separately for Header and Footer. For Search, use `connect-result.json` `placements[].instanceId` and the approved targets (Home, `/Articles`, Article Layout); account for updated datasources too. For new insertions (including replacements), check all planned rendering IDs against `get_allowed_comps_by_ph` once per target and placeholder.
+2. **Instances.** Inspect `get_components_on_page` per page or partial design (ID mapping: `scripts/lib/marketer.cjs`). Match each key to a distinct UID on its target by `componentInstanceId`, never by name or position. After replacement use the new UID, not `previousInstanceId` or `existingInstanceId`. Compare GUIDs ignoring braces, hyphens and case.
+3. **Wiring.** Check the instance against the planned `renderingId`, `placeholder` (inspected original for shared designs) and `variant`. Match `parameters.FieldNames` by name or verified Variant Definition ID; never infer `Default`. Check `datasourceId` against assembly and the same key's `datasourceItems[].itemId` in `population-result.json`. For Search use the corresponding connect evidence, not a guessed assembly key.
+4. **Layout.** For new or modified components, use `get_page_html` at most once per page and language in this review. Reuse a consuming page for partial designs (Home for Header/Footer, one seeded article for Article Layout). If it exposes Layout JSON, locate each `uid` in the nested route placeholders and cross-check its placeholder, `componentName`, `dataSource` and `params.FieldNames` against the expected wiring.
+5. **Props.** Read the variant's TSX. Compare the resolved layout to the exact paths and shapes it consumes and the approved values: e.g. `fields.PrimaryLink.value.href`, route fields or `fields.data.datasource.children.results` (count, order and child `jsonValue` fields). A raw GUID fails where TSX requires a resolved item's fields, not where it expects an ID. Allow intentional optional blanks per `fieldRules`; preserve recorded whitespace exceptions.
+
+Account for every key. A proven contradiction is **failed**; missing, stale or ambiguous evidence (including HTML without layout) is **pending**, not a pass. Record coverage in the verification scope and only exceptions with next actions in the summary. Do not save full HTML or change recovery results.
+
+**Verification table.** Give each outcome a status, brief evidence and next action. Leave every untested requirement pending in Phase 7.
+
+- **CMS verified** requires complete recovery results for the applicable uploads, population, assembly and approved Search setup, plus verified associations and all applicable Layout checks above. Report partial recovery as **partial**; progress counts, manual fixes and screenshots never upgrade the automated result.
+- **Deployment verified** requires the expected commit and successful technical checks in Phase 8. HTTP 200 alone is not evidence of the right build.
+- **Ready to present** requires both rows verified and all required Phase 8 presentation checks. Wrong branding, a missing React implementation or any unverified requirement blocks readiness.
 
 Generate `docs/ai/demos/<client-kebab>/demo-summary.md` using the template at `.agents/skills/sitecore-build-demo/assets/demo-summary.template.md`.
 
@@ -357,8 +374,8 @@ Generate `docs/ai/demos/<client-kebab>/demo-summary.md` using the template at `.
    - `VERIFICATION_SCOPE` = actual service read-back performed, plus any unverified delivery/visual checks. Do not substitute local regression-test results for live verification.
 
 2. **Component Inventory table** — one row per section from `build-plan.yaml`:
-   - Status from `sections[N].phase6.status`: `wired` = "✅ Wired", `skipped` = "⚠️ Manual placement", `partial` = "⚠️ Unresolved", `failed` = "❌ Failed". Required Header/Footer switches are either verified wiring or unresolved operations, never successful skipped placement.
-   - If variant is non-Default and Phase 5.5 was skipped, append "⚠️ Needs variant" to status
+   - Match the progress section by `key`, not position. Report `phase6.status` as wiring only: `wired` = "✅ Wired", `skipped` = "⚠️ Manual placement", `partial` = "⚠️ Unresolved", `failed` = "❌ Failed". Required Header/Footer switches are either verified wiring or unresolved operations, never successful skipped placement.
+   - Show the observed variant or `unverified`. Append "⚠️ Needs variant" for a confirmed mismatch, regardless of Phase 5.5.
 
 3. **Theme section** — from the theme YAML produced in Phase 1
 
@@ -377,6 +394,7 @@ Generate `docs/ai/demos/<client-kebab>/demo-summary.md` using the template at `.
    - If no videos found, omit the entire Videos section
 
 6. **Manual Tasks** — populate each subsection:
+   - **Verification follow-up**: carry over pending or failed checks and next actions, including publishing, deployment, Pages and approved Search tasks.
    - **Variant Selection**: include components where observed and planned variants differ, or the current value is unverified. Do not infer Default.
    - **Shared Header/Footer / Context Components**: report verified automatic switches with previous datasource IDs, or unresolved required wiring/structural repair tasks. List actual unsupported context placements separately; never classify Header/Footer by name or call required wiring an optional skipped task.
    - **Link Verification**: list links from content-map that point to the client's domain
@@ -390,26 +408,26 @@ Generate `docs/ai/demos/<client-kebab>/demo-summary.md` using the template at `.
 
 **Present the summary to the user in the chat** (not just saved to file). Copy the populated content directly into the chat response so the SE can read it immediately.
 
-Also save the standalone `manual-tasks.md` with just the Manual Tasks section (subsections 1-5) for quick reference in the Pages editor.
+Copy the Manual Tasks section to `manual-tasks.md` for the handoff.
 
 ### Phase 8 — Deploy and verify (after the user pushes)
 
 Pushing the demo branch deploys the showcase. Only push when the user asks (see Important rules). After the push, and after the user has **published** in Sitecore:
 
 1. Make sure `setup.json` has `showcaseUrl`. If not, ask for it and run `node .agents/skills/sitecore-start-demo/scripts/start-demo.mjs --client <client> --continue --showcase-url <url>`.
-2. Wait for the exact commit to be live. The app sends `X-Build-Sha` on every response.
+2. Wait for the expected pushed commit (not a moving local HEAD). Record the showcase URL, expected SHA and observed `X-Build-Sha`.
    ```bash
-   node .agents/skills/sitecore-build-demo/scripts/wait-for-deploy.mjs --client <client>
+   node .agents/skills/sitecore-build-demo/scripts/wait-for-deploy.mjs --client <client> --sha <expected-sha>
    ```
-   - Exit 2 (timeout) means the deploy failed or is still queued. Check the Vercel project, and don't verify an old build.
-   - A missing header means the deployment predates `X-Build-Sha`.
-3. Verify the deployed demo in one command:
+   On timeout (exit 2), stop and update the handoff below: a confirmed wrong SHA fails deployment; an unavailable header leaves it pending. Check the deployment, never reuse an earlier pass.
+3. On a match, run:
    ```bash
    node .agents/skills/sitecore-build-demo/scripts/verify-demo.mjs --client <client>
    ```
-   - It checks the indexing policy (demo sites are noindex by default, ADR 0012), sweeps the linked pages, and runs the `sitecore-search` browser protocols when the site has `/Articles`.
-   - The result goes to `docs/ai/demos/<client>/verify-result.json`. Add the pass count and any failures to `demo-summary.md` and the handoff.
-   - The browser protocols run headless, which analytics treats as a bot, so no analytics events are expected. Failures caused by content you haven't published yet need a publish, not a code fix.
+   Read `docs/ai/demos/<client>/verify-result.json`. Check `url` and `checkedAt` for this run and compare `buildSha` to the same expected SHA again. Require `ok: true` and passing Home, indexing policy (ADR 0012), linked-page and applicable Search checks. Report `passed/total`, failures and `skipped` separately: `ok` covers executed checks only. The browser protocols run headless, so no analytics events are expected.
+4. Check the actual showcase against the approved screenshot: client colors, typography and logo, rendered hero and image, working CTA and destination, and usable mobile layout. Confirm in Pages that the editing host renders the components and their fields are editable. Record a short observation for each; a missing React rendering fails delivery even on HTTP 200.
+   - For approved Search require working `/Articles`, results and facets, Related, header suggestions and Latest at the approved Home position unless `none`. Check these in the browser if the protocol skipped them or its counts do not prove them. Search excluded → not applicable; missing/null decision or URL alone → auto-detect, not proof of approval. `--skip-search` leaves requested Search pending; rerun without it.
+5. **Even on a blocker**, update the same three rows in `demo-summary.md`. Refresh stale Layout evidence after changes. Mirror remaining failures and pending checks with next actions in Manual Tasks and `manual-tasks.md`; remove resolved tasks. Preserve the original automated result and recovery records. Report the updated handoff to the user.
 
 ## Output files
 

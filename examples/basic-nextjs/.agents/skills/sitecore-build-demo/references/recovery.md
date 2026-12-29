@@ -4,7 +4,7 @@ Applies to fresh builds using `contract: "demo-framework-v2"`, an inspected targ
 
 ## Inputs and ownership
 
-Before any recovery journal starts, the Phase 2.5 mapper may run independently for local preparation only. It is the sole writer of the new `content-map.yaml`. Confirm its exit before an inline retry or starting recovery. Once recovery starts, preserve the approved inputs and any projected IDs; never remap on resume.
+Only before recovery starts, Pi may delegate local preparation via the optional Herdr handoff in `sitecore-build-demo`. The Phase 2 analyst alone writes a new `build-plan.yaml` draft while the coordinator inspects the target read-only. After confirmed exit and disk validation, the coordinator owns the plan; only the final plan can be approved. After approval and extraction a separate mapper may write only the new `content-map.yaml`. Confirm termination before any inline retry or recovery. Never regenerate approved inputs or overwrite projected IDs on resume.
 
 After Phase 2 approval and content map validation, prepare `execution-plan.json` in the client demo directory using `.agents/skills/sitecore-build-demo/assets/execution-plan.template.json`.
 

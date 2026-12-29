@@ -42,12 +42,22 @@ Phases 2 and 2.5 use two subskills with a strict **file-in → file-out** contra
 
 | Subskill | Reads | Writes |
 |---|---|---|
-| `sitecore-analyze-site` | screenshot(s), theme YAML, component registry | `build-plan.yaml`, `build-plan-summary.md` |
+| `sitecore-analyze-site` | screenshots, approved theme, catalog and verified manifest | `build-plan.yaml`, `build-plan-summary.md` (final outputs) |
 | `sitecore-map-content` | `build-plan.yaml`, `extracted-content.json`, manifest field definitions | `content-map.yaml` |
 
 - **With native subagents** (Claude Code: `.claude/agents/`), delegate to the corresponding subagent with the client folder and input paths.
-- **Otherwise** (Pi, Cursor), read and follow `.agents/skills/<subskill>/SKILL.md` inline. Pi can optionally delegate just the Phase 2.5 mapper through Herdr (see Step 2 below).
-- Either way, continue only once the output files exist on disk, and read them from disk — never rely on the subagent's chat summary.
+- **Otherwise** (Pi, Cursor), run `.agents/skills/<subskill>/SKILL.md` inline by default. Continue from validated files on disk, never from a worker's chat summary.
+
+### Optional Pi handoff via Herdr
+
+With user opt-in, Pi may delegate local visual analysis (Phase 2), content mapping (Phase 2.5), or both. No extra approval question. Use a fresh process for each, never both together. Only the coordinator manages MCP, shared state, population, assembly and recovery.
+
+1. **Fresh work only.** Before any recovery journal starts, check the demo directory directly. Preserve existing outputs and approvals on resume. An interrupted draft is not approval. If ownership is unclear, stop.
+2. Require a separate ephemeral process in this workspace and app directory, only `read` and `write` effective, no MCP, and a way to confirm exit. Check `HERDR_ENV=1`, `herdr pane current --current` and `pi --help`. **`--tools` alone can retain MCP.** If unavailable, run inline.
+3. Snapshot file paths and hashes in the demo directory, including Git-ignored files. Pass the assignment below, client name, fresh UTC timestamp, exact local input paths and **one new output path**. Require the worker to read its canonical skill; never pass file contents, credentials or conversation history.
+   - `herdr pane split --current --direction right --cwd "$PWD" --no-focus` → take the returned pane ID.
+   - Use `herdr pane run` on that pane with `pi -p --no-session --no-extensions --no-mcp --tools read,write --no-context-files --no-skills --no-prompt-templates` followed by the safely quoted prompt.
+4. The worker alone writes its output. Confirm the foreground command's exit (print `$?` immediately after Pi and check `herdr pane process-info`); a file, chat reply or timeout is not termination. Compare against the snapshot, not just `git status`. Stop on uncertain exit or unrelated changes. After success, parse and validate the file for this attempt before taking ownership. On failure or invalid output, retry inline **only after** confirming exit and scope; replace only this attempt's failed file.
 
 ## Full workflow
 
@@ -106,15 +116,16 @@ Use the `sitecore-extract-theme` skill:
 
 ### Phase 2 — Analyze the homepage
 
-Run the `sitecore-analyze-site` subskill — see **Subskill handoff** above. Inputs: the screenshot(s), `docs/ai/themes/<client-kebab>.theme.yaml`. Outputs: `build-plan.yaml` and `build-plan-summary.md` in `docs/ai/demos/<client-kebab>/`. It:
+Follow `sitecore-analyze-site` (see **Subskill handoff**) after the Start Check, environment and manifest checks and theme approval. The normal path runs the full skill. For the optional Pi handoff:
 
-1. Read the component registry and theme mapping
-2. Inspect the desktop screenshot top-to-bottom
-3. Identify every section on the page
-4. Match each section to a template component + best-fit variant
-5. **Variant gap analysis** — for each matched section:
-   - Check if the selected variant already exists (named export in TSX + Variant Definition in Sitecore)
-   - If variant exists → mark as `variantMatch: "exact"`
+1. Launch the **Pi visual analyst** for Steps 1–5 only. Supply local screenshots and the Step 1 references, including the approved theme and verified manifest. Its only output is a new `build-plan.yaml` draft with this attempt's `client.analyzedAt`. No CMS facts, summary or decisions.
+2. **While it runs**, the coordinator does only independent Step 6 Marketer reads. Reuse current Start Check evidence for the same target and language. Fill only gaps: Home and Header/Footer partials, existing instances, renderings and datasources, shared impact via Page Designs and affected pages. Identify other demos and prepare reuse/replacement options. Keep evidence in memory; leave files untouched.
+3. After the handoff checks, validate the draft per Step 6. The coordinator alone finishes Steps 6–7: reconcile each position (including repeats) with target evidence, check candidates against TSX exports and live Variant Definitions, resolve discrepancies, then finalize the **same** plan and its summary. Reuse current reads on inline fallback too.
+
+**Final plan checks (all paths):**
+
+1. **Variant gap analysis** — for each matched section:
+   - Only a matching TSX named export and Sitecore Variant Definition with the right visual fit qualify as `variantMatch: "exact"`
    - If no existing variant matches the visual → mark as `variantMatch: "none"` and describe the custom variant needed:
      ```yaml
      customVariantNeeded:
@@ -123,16 +134,15 @@ Run the `sitecore-analyze-site` subskill — see **Subskill handoff** above. Inp
        parentComponent: "FeatureCardsGrid"  # existing component to add variant to
      ```
    - If a variant partially matches → mark as `variantMatch: "partial"` and note what differs
-6. Extract visible content from the screenshot (in English)
-7. **API-addable classification** — classify each component:
+2. **API-addable classification** — classify each component:
    - `apiAddable: true` — has a datasource template, can be added via `add_component_on_page`
    - `apiAddable: false` — context-only component (no datasource template), must be added manually in Pages editor
 
    Components with no datasource template cannot be added through this API. Do not classify header/footer by name: inspect the manifest and rendering. Datasource-backed Header/Footer content is populated normally, and `placement: "partial-design"` is automatically wired to the exact inspected instance by the assembly helper. The approved complete-build plan includes this mandatory switch and discloses shared page impact. Missing/incompatible targets require a separate repair decision.
-8. Output two files:
+3. Finalize both files:
    - `docs/ai/demos/<client-kebab>/build-plan.yaml` — machine-readable plan for subsequent phases
    - `docs/ai/demos/<client-kebab>/build-plan-summary.md` — human-readable summary using the template at `.agents/skills/sitecore-analyze-site/assets/build-plan-summary.template.md`
-9. **Present the summary (not the YAML) to the user in chat.** The summary includes:
+4. Include in the summary:
    - Section-by-section table with plain-language descriptions, matched components, variants, and confidence
    - Sections needing attention (low confidence or custom)
    - Variant decisions with reasoning
@@ -141,14 +151,14 @@ Run the `sitecore-analyze-site` subskill — see **Subskill handoff** above. Inp
 
 **⛔ MANDATORY CHECKPOINT — Do not proceed past Phase 2.**
 
-Present the **build plan summary** to the user and STOP. The SE reads the summary to validate the plan — not the raw YAML. Wait for explicit approval before creating any Sitecore items, datasource content, or React code.
+Present one consolidated **build plan summary** to the user and STOP. The SE reads the summary to validate the plan — not the raw YAML. Wait for explicit approval before creating any Sitecore items, datasource content, or React code.
 
 **Ask THREE questions — do not continue without answers to all:**
 1. "Does the build plan look correct? Approved to proceed?"
 2. "Do you want pixel-perfect custom variants for each component (Phase 5.5), or are the generic template variants sufficient?"
 3. "Include search (Phase 6.5): articles, facets, related articles, header suggestions, and Latest Articles on Home (after the hero, at a position you name, or none)?"
 
-Before asking these three questions, inspect the actual target page and Header/Footer partial designs through marketer MCP. Record their paths, item IDs, rendering and instance IDs, current datasources and known/unknown usage in `targetPage.sharedPartialDesigns`. Show this shared impact in the summary. Approval includes automatic datasource wiring, not a separate leave/switch question. If another client's branded experience is found, pause for explicit repurposing confirmation before any client-content/shared-design writes. Ordinary starter content alone does not require this extra confirmation. Record `targetReview` in the approved plan, classify it as `fresh`, `starter` or `existing-client`, and require `repurposeApproved: true` for the last case. Do not add/remove/replace partial-design components unless the approved plan says so: to apply client Header/Footer variants, propose `sharedDesign.replace: true` for each healthy shared instance and name the instance to be removed and the pages affected (ADR 0009). That approval is the removal confirmation.
+Use the Step 6 inspection, without repeating current reads. Include Header/Footer paths, item IDs, rendering and instance IDs, current datasources and known/unknown usage in `targetPage.sharedPartialDesigns`. Show this shared impact in the summary. Approval includes automatic datasource wiring, not a separate leave/switch question. If another client's branded experience is found, pause for explicit repurposing confirmation before any client-content/shared-design writes. Ordinary starter content alone does not require this extra confirmation. Record `targetReview` in the approved plan, classify it as `fresh`, `starter` or `existing-client`, and require `repurposeApproved: true` for the last case. Do not add/remove/replace partial-design components unless the approved plan says so: to apply client Header/Footer variants, propose `sharedDesign.replace: true` for each healthy shared instance and name the instance to be removed and the pages affected (ADR 0009). That approval is the removal confirmation.
 
 Record the Phase 5.5 decision in `demo-progress.yaml` (`phases.phase5_5_variants.skippedReason` if declined). Set `phases.phase6_5_search.included` to `true` for approved Search or `false` for excluded Search. Record `homePlacement` alongside it and preserve both on resume. A missing or null decision is not approval, even if the source or `/Articles` exists.
 
@@ -180,14 +190,7 @@ The `extracted-content.json` contains:
 
 **Step 2 — Run `sitecore-map-content`** (see **Subskill handoff**) once for the whole approved plan, without partial maps or later merges. Give the mapper the client name, exact input/output paths and a fresh UTC timestamp for `client.mappedAt` on each attempt. For screenshot-only builds or failed extraction use the approved plan's content, mark `contentSource: "screenshot"` and report reduced accuracy. Never use a stale extraction.
 
-**Optional Pi delegation — Phase 2.5 mapper only:**
-
-1. Default to inline. Delegate only with user opt-in, an approved plan and successful extraction. The mapper alone writes the new map. The coordinator waits and retains sole responsibility for shared state, MCP, population, assembly and recovery. Never run two recovery workers.
-2. Check the actual Herdr and Pi capabilities. Require an independent ephemeral process in the same workspace and app directory, only `read` and `write` effective, no MCP and a way to confirm exit. If unavailable, run inline. For the CLI, check `HERDR_ENV=1`, `herdr pane current --current` and `pi --help`. **`--tools` alone can retain MCP.**
-3. Before launch, snapshot the demo directory's file paths and hashes, including Git-ignored files. Pass the Step 2 client name, timestamp and paths, not file contents, credentials or conversation history. Require the worker to follow `.agents/skills/sitecore-map-content/SKILL.md` in full and write **only** the client's `content-map.yaml`. For the CLI:
-   - `herdr pane split --current --direction right --cwd "$PWD" --no-focus` → take the returned pane ID.
-   - Use `herdr pane run` on that pane with `pi -p --no-session --no-extensions --no-mcp --tools read,write --no-context-files --no-skills --no-prompt-templates` followed by the safely quoted prompt.
-4. Wait for the foreground command's exit status (print `$?` immediately after Pi and check `herdr pane process-info`). Submission, a reply or a file appearing isn't completion. Confirm termination, including after a timeout. Compare the directory against the snapshot; `git status` alone misses ignored files. Stop if ownership is uncertain or anything besides the intended map changed. Only then may a failed or invalid attempt be retried inline, replacing only its own failed map.
+For Pi delegation use **Optional Pi handoff via Herdr** only after plan approval and successful extraction. Assign the full `sitecore-map-content` skill; its only output is the new `content-map.yaml`. Otherwise map inline in Pi.
 
 **Coordinator gate before Phase 3 (all modes):** Read and parse `content-map.yaml` from disk. Require `client.mappedAt` to match the UTC string supplied for this attempt exactly. Check client, summary counts, one row per approved position, component identity, kind and distinct datasource names for repeats. Check manifest field names/types, ordered `children` and `imageFields`. **All demo content must be in English**, including link labels and alt text. Spot-check against the source, especially repeated components. Reject missing or inconsistent maps. Only the coordinator marks `phases.phase2_5_content` complete, after validation.
 

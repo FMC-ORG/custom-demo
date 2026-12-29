@@ -78,8 +78,8 @@ Use `siteCollection`/`siteName` from `docs/ai/config/project.yaml`.
    - **If it fails with an Agent API error**, raise a **warning**: Phase 6 can't place components automatically, and the build will hand over an ordered manual-placement list instead. The known case is `Error fetching component: GraphQL errors: The field 'renderings' does not exist on the type 'Query'`, seen right after an environment deploy; see `docs/ai/reference/agent-api-limitations.md` §4.
    - Suggest retrying later, or building anyway and placing the components by hand in Pages.
 
-7. **Article coverage** (read-only). `get_content_item_by_path` for `…/<siteName>/Home/Articles`, then read each child article. Report how many there are, and how many lack `ArticleTopic` or `ArticleImage`.
-   - None, or gaps: info. Search setup seeds the articles and fills the gaps (`sitecore-search` skill). Never a blocker.
+7. **Article count** (initial start only, informational). Use at most one `get_content_item_by_path` for `…/<siteName>/Home/Articles`. Report a count only if the parent response identifies the full set of articles; otherwise leave it unknown. Stop at the parent. The `search-source` document count is not a CMS article count.
+   - Only if Search is approved in Phase 2, use the Phase 6.5 seed and `search-setup/seed-result.json` for topic and image gaps in the seed set. No separate article inventory.
 
 ## Step 3 — Record and hand over
 
@@ -96,7 +96,7 @@ Use `siteCollection`/`siteName` from `docs/ai/config/project.yaml`.
 The build re-runs the Start Check without fixing or writing anything:
 
 1. `node .agents/skills/sitecore-start-demo/scripts/start-demo.mjs --client <client> --check` (the URL comes from `setup.json`).
-2. Step 2 items 0, 1, 2, 4, 6 and 7.
+2. Step 2 items 0, 1, 2, 4 and 6. Skip the Articles parent and its children.
 3. Step 2 item 5 **only if** `manifestReuse.reusable` is false or `manifestReuse.siteItemId` differs from the site item ID just read (same day, same `main` commit and same environment are required to reuse it).
 
 Any blocker stops the build: tell the user to run `/skill:sitecore-start-demo <client> <url>`.

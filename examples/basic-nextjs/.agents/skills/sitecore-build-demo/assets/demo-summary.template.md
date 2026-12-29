@@ -9,6 +9,16 @@
 
 ---
 
+## Verification
+
+<!-- Update these same rows after deployment. Keep the original automated result above. -->
+
+| Outcome | Status | Evidence | Next action |
+|---|---|---|---|
+| CMS verified | {{CMS_STATUS}} | {{RECOVERY_AND_LAYOUT}} | {{CMS_NEXT}} |
+| Deployment verified | {{DEPLOYMENT_STATUS}} | {{URL_EXPECTED_AND_SERVED_SHA_AND_CHECKS}} | {{DEPLOYMENT_NEXT}} |
+| Ready to present | {{READINESS_STATUS}} | {{VISUAL_PAGES_AND_SEARCH_CHECKS}} | {{READINESS_NEXT}} |
+
 ## Build Overview
 
 | Metric | Count |
@@ -32,6 +42,14 @@
 | ... | ... | ... | ... | ... |
 
 <!-- STATUS KEY: ✅ Wired | ⚠️ Manual placement | ⚠️ Needs variant | ⚠️ Unresolved | ❌ Failed -->
+
+### Layout JSON exceptions
+
+<!-- One row per failed or pending check. Omit this table and heading when empty. -->
+
+| Page or partial / language | Key / UID | Result | Source: expected vs observed or missing evidence | Next action |
+|----------------------------|-----------|--------|-------------------------------------------------|-------------|
+| {{TARGET}} | {{KEY_AND_UID}} | {{FAILED_OR_PENDING}} | {{LAYOUT_EVIDENCE}} | {{NEXT_ACTION}} |
 
 ## Recovery Notes
 
@@ -138,16 +156,20 @@
 
 ## Manual Tasks
 
-These items require action in the **Pages editor** or **Content Editor**. Work through them in order.
+### Verification follow-up
 
-### 1. Variant Selection (only what assembly could not apply)
+<!-- Mirror outstanding checks and next actions in manual-tasks.md. Remove resolved tasks after verification. -->
 
-Assembly applies each section's planned variant when it adds the component, and to Header/Footer when their replacement was approved. List only the remaining variant tasks from `assembly-result.json` (reused instances, `applied: false`, non-replaced shared instances). If there are none, write "None — all variants applied automatically." Open the page in Pages editor and set these variants:
+- [ ] {{PENDING_OR_FAILED_CHECK}} — {{ACTION_AND_TARGET}}
 
-| # | Component | Current | Set to |
-|---|-----------|---------|--------|
-| 1 | NavigationHeader | {{OBSERVED_OR_UNVERIFIED}} | Transparent |
-| 2 | ProductPricingCards | {{OBSERVED_OR_UNVERIFIED}} | Horizontal |
+### 1. Variant Selection
+
+Reconcile `assembly-result.json` with the Layout review. List only mismatched or unverified variants by instance. In Pages, check the current variant first and change it only if it differs from the plan.
+
+| # | Component / UID | Current | Set to |
+|---|-----------------|---------|--------|
+| 1 | NavigationHeader / {{UID}} | {{OBSERVED_OR_UNVERIFIED}} | Transparent |
+| 2 | ProductPricingCards / {{UID}} | {{OBSERVED_OR_UNVERIFIED}} | Horizontal |
 | ... | ... | ... | ... |
 
 **Steps per component:**
@@ -214,7 +236,7 @@ _Used by the automation to track progress and enable resume. You don't need to e
 | `demo-progress.yaml` | Derived phase/section status; not authority for repeating mutations |
 | `execution-plan.json` | Approved normalized inputs; keep unchanged during recovery |
 | `recovery-*.json`, `mcp-*.json` | Authoritative operation records and durable MCP handoff; preserve locally |
-| `*-result.json`, `images/upload-result.json` | Verified phase results, partial operations and exceptions |
+| `*-result.json`, `images/upload-result.json`, `search-setup/*-result.json` | Phase results, partial operations and exceptions; `verify-result.json` covers executed technical checks, not presentation readiness |
 | `build-plan.yaml` | Maps each page section to a template component and variant |
 | `content-map.yaml` | Client content (text, links, images) mapped to Sitecore field names |
 

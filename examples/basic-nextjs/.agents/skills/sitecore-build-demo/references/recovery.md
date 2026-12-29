@@ -4,7 +4,9 @@ Applies to fresh builds using `contract: "demo-framework-v2"`, an inspected targ
 
 ## Inputs and ownership
 
-After the Phase 2 approval gate, prepare `execution-plan.json` in the client demo directory using `.agents/skills/sitecore-build-demo/assets/execution-plan.template.json`.
+Before any recovery journal starts, the Phase 2.5 mapper may run independently for local preparation only. It is the sole writer of the new `content-map.yaml`. Confirm its exit before an inline retry or starting recovery. Once recovery starts, preserve the approved inputs and any projected IDs; never remap on resume.
+
+After Phase 2 approval and content map validation, prepare `execution-plan.json` in the client demo directory using `.agents/skills/sitecore-build-demo/assets/execution-plan.template.json`.
 
 - Populate project paths from `docs/ai/config/project.yaml` and IDs from the manifest, then verify them through marketer MCP. `environment.marker` is the non-secret identifier of the authenticated target environment; verify the connection's environment again before resumption. Do not put an access token or Edge context secret here.
 - Normalise the approved content map to one stable `key` per section and per child. Two occurrences of ProductPricingCards need different section keys.
@@ -82,7 +84,7 @@ Use the same claim/call/reply protocol. Subsequent assembly resumes omit `--init
 - `mcp-populate.json` and `mcp-assemble.json` hold the durable MCP handoff and observation cache. Preserve them with the journals. The CLI refuses to initialise a replacement for a missing companion record, and journals are bound to their workspace path. They contain content and item IDs, not credentials; keep the demo directory gitignored.
 - Phase result JSON files are derived read-back summaries. `demo-progress.yaml` and `content-map.yaml` datasource IDs are projected from them after a completed execution pass. A crash may leave a projection stale: rerun the helper, not a hand-written creation loop.
 - Recovery journals may contain an optional `observations` map of successful read-only checks, keyed by the transport session. Same-contract journals without that map remain supported. Older pipeline contracts require a fresh approved build instead of migration; no reset is permitted. These checkpoints are not permission to skip verification in a fresh session.
-- Run one worker per build. Atomic replacement protects checkpoints, not independent concurrent processes or distributed workers. Do not open the same build in two running agents.
+- Only the coordinator manages shared state, MCP, population, assembly and recovery. Never run two recovery workers for the same build: atomic replacement protects checkpoints, not concurrent processes.
 - `failed` means affirmative rejection; `needs-reconciliation` means an unknown effect or drift. Only the former is eligible for a new attempt after read/precondition checks.
 - Confirmed optional failures may leave independent work complete. Missing required dependencies block the affected section; unknown placement stops the order-dependent assembly chain.
 - Single-space blank fallbacks are only allowed for explicitly blank optional Single-Line/Multi-Line Text fields, after an acknowledged empty write and read-back demonstrate the limitation. Lost clear responses do not authorise the fallback. Required fields, unspecified fields, links and images never get whitespace.

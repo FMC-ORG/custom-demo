@@ -252,6 +252,14 @@ test.each([
   expect(result.search.filter((r) => !r.pass)).toMatchObject([{ name: script, detail: expect.stringContaining(failure) }]);
 });
 
+test('a named Home position still requires Latest Articles', () => {
+  const result = verify({ included: true, homePlacement: 'before-footer', missing: ['latest'] });
+  expect(result).toMatchObject({ exit: 2, ok: false, skipped: [] });
+  expect(result.search.filter((r) => !r.pass)).toMatchObject([
+    { name: 'collection-verify', detail: expect.stringContaining('FAIL component-present') },
+  ]);
+});
+
 test('declining Latest on Home keeps all Search protocols, including Related', () => {
   const options = { included: true, homePlacement: 'none' };
   expect(verify({ ...options, missing: ['latest'] })).toMatchObject({

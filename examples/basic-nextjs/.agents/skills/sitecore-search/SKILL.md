@@ -50,7 +50,7 @@ Working records go to `--directory`: `docs/ai/demos/<client>/search-setup` in a 
    node .agents/skills/sitecore-search/scripts/search-setup.cjs --phase connect --initialize [--home-placement none]
    ```
    - It finds search datasources by template and sets the source, mappings, `SortBy` and `Facets`.
-   - It creates the Related Articles datasource and adds any missing placement: Related in Article Layout, Latest on Home, SearchResults on `/Articles`.
+   - It ensures Related in Article Layout and SearchResults on `/Articles`. The default `after-hero` also provisions Latest on Home if missing; `--home-placement none` skips both Latest datasource creation and placement. For a named position follow `sitecore-build-demo` Phase 6.5, even if connect reports `complete`.
    - *Done when* `connect-result.json` reports `complete`. A `partial` result with `manualPlacements` means those become Pages tasks for the user (Agent API down; see `agent-api-limitations.md` §4). Also list `cleanupDatasources` for Content Editor.
 6. **Publish.** The user publishes the site once.
    - A deployed showcase keeps serving the pages it already rendered (the catch-all page has no `revalidate`), with the old `SearchIndex`, until its next deploy. Redeploy it after publishing, before step 8; otherwise the browser searches the previous source (HTTP 404 `no search index found`).
@@ -63,7 +63,7 @@ Working records go to `--directory`: `docs/ai/demos/<client>/search-setup` in a 
    - *Done when* every article succeeded, and the option probes from `references/push-source-setup.md` step 8 answer HTTP 200.
    - Rerun it after any article change: the index doesn't follow publishing.
 8. **Verify:** for a demo run `verify-demo.mjs --client <client>` (`.agents/skills/sitecore-build-demo/scripts/`) to enforce the approved features. Standalone `verify-demo.mjs <url>` auto-detects Search and treats missing facets and Related as optional.
-   - *Done when* everything passes.
+   - *Done when* applicable checks pass. `collection-verify.mjs` checks Latest content and card order, not the strip's position. For demos verify placement separately in `sitecore-build-demo` Phases 7–8.
 
 ### Rules that bite
 - **Serialized fields:** `Facets`, `RelatedToCurrentPage`, `ArticleTopic` and the Article Topics tags arrive with the environment's deploy. If they're missing, deploy the environment. Creating them through MCP assigns new IDs and duplicates the fields.

@@ -158,7 +158,7 @@ The user must say "approved", "go ahead", "looks good", or equivalent before Pha
 
 ### Phase 2.5 — Extract and map content
 
-After the build plan is approved, extract precise content from the client site and map it to component fields.
+Map content locally **before any recovery journal starts**. Check the demo directory directly for existing work. On resume preserve the map, projected IDs and frozen execution plan; follow **Resume a demo build**. Never regenerate inputs once population has begun.
 
 **Step 1 — Run the content extractor script:**
 ```bash
@@ -176,18 +176,20 @@ The `extracted-content.json` contains:
 - Source language detection
 - Background color hints per section
 
-**Step 2 — Run `sitecore-map-content`** (see **Subskill handoff**). Give the mapper the client name, exact input/output paths and current UTC time for `client.mappedAt`. For screenshot-only builds or failed extraction use the approved plan's content, mark `contentSource: "screenshot"` and report reduced accuracy. Never use a stale extraction.
+**Before mapping:** Reuse verified component definitions. For missing approved `customComponents`, the coordinator follows Phase 5 now, including its creation approvals and environment checks. Read back parent and child field names and types as applicable and update the manifest. If any definition remains unresolved, stop before mapping.
+
+**Step 2 — Run `sitecore-map-content`** (see **Subskill handoff**) once for the whole approved plan, without partial maps or later merges. Give the mapper the client name, exact input/output paths and a fresh UTC timestamp for `client.mappedAt` on each attempt. For screenshot-only builds or failed extraction use the approved plan's content, mark `contentSource: "screenshot"` and report reduced accuracy. Never use a stale extraction.
 
 **Optional Pi delegation — Phase 2.5 mapper only:**
 
-1. Default to inline. Delegate only with user opt-in, an approved plan, successful extraction and **one writer** for a new map. On resume preserve existing maps (including projected datasource IDs), plans and journals; follow **Resume a demo build** instead of regenerating them.
+1. Default to inline. Delegate only with user opt-in, an approved plan and successful extraction. The mapper alone writes the new map. The coordinator waits and retains sole responsibility for shared state, MCP, population, assembly and recovery. Never run two recovery workers.
 2. Check the actual Herdr and Pi capabilities. Require an independent ephemeral process in the same workspace and app directory, only `read` and `write` effective, no MCP and a way to confirm exit. If unavailable, run inline. For the CLI, check `HERDR_ENV=1`, `herdr pane current --current` and `pi --help`. **`--tools` alone can retain MCP.**
-3. Pass the Step 2 inputs by path, not file contents, credentials or conversation history. Require the worker to follow `.agents/skills/sitecore-map-content/SKILL.md` in full and write **only** the client's `content-map.yaml`. For the CLI:
+3. Before launch, snapshot the demo directory's file paths and hashes, including Git-ignored files. Pass the Step 2 client name, timestamp and paths, not file contents, credentials or conversation history. Require the worker to follow `.agents/skills/sitecore-map-content/SKILL.md` in full and write **only** the client's `content-map.yaml`. For the CLI:
    - `herdr pane split --current --direction right --cwd "$PWD" --no-focus` → take the returned pane ID.
    - Use `herdr pane run` on that pane with `pi -p --no-session --no-extensions --no-mcp --tools read,write --no-context-files --no-skills --no-prompt-templates` followed by the safely quoted prompt.
-4. Wait for the foreground command's exit status (print `$?` immediately after Pi and check `herdr pane process-info`). Submission, a reply or a file appearing isn't completion. Check that only the intended map changed: tool selection isn't a filesystem sandbox. If ownership is uncertain or unrelated files changed, stop. On failure, timeout or invalid output, confirm termination **before** retrying inline with the same inputs. Replace only this attempt's failed map.
+4. Wait for the foreground command's exit status (print `$?` immediately after Pi and check `herdr pane process-info`). Submission, a reply or a file appearing isn't completion. Confirm termination, including after a timeout. Compare the directory against the snapshot; `git status` alone misses ignored files. Stop if ownership is uncertain or anything besides the intended map changed. Only then may a failed or invalid attempt be retried inline, replacing only its own failed map.
 
-**Coordinator gate before Phase 3 (all modes):** Read and parse `content-map.yaml` from disk. Check client, summary counts, one row per approved position, component identity, kind and distinct datasource names for repeats. Check manifest field names/types, ordered `children` and `imageFields`. **All demo content must be in English**, including link labels and alt text. Spot-check against the source, especially repeated components. Reject missing or inconsistent maps. Only the coordinator marks `phases.phase2_5_content` complete, after validation.
+**Coordinator gate before Phase 3 (all modes):** Read and parse `content-map.yaml` from disk. Require `client.mappedAt` to match the UTC string supplied for this attempt exactly. Check client, summary counts, one row per approved position, component identity, kind and distinct datasource names for repeats. Check manifest field names/types, ordered `children` and `imageFields`. **All demo content must be in English**, including link labels and alt text. Spot-check against the source, especially repeated components. Reject missing or inconsistent maps. Only the coordinator marks `phases.phase2_5_content` complete, after validation.
 
 ### Phase 3 — Populate content for template components
 
@@ -195,7 +197,7 @@ The `extracted-content.json` contains:
 
 **Inputs:** approved build plan and content map, project identity, verified template/folder IDs from the manifest, image manifest.
 
-**Order with custom components:** if the build plan has `customComponents`, create their Sitecore definitions (Phase 5 steps 1–3, 5–7) **before** preparing the execution plan below. The execution plan is frozen once population starts and needs their verified template, folder and rendering IDs. Their client datasources are then populated by the Phase 3 helper like any other section.
+Include datasource-backed custom sections in the same execution plan using their verified template, folder and rendering IDs. Populate them through the same helper, never by hand. The plan is frozen once population starts.
 
 1. Upload images through `.agents/skills/sitecore-build-demo/scripts/upload-to-content-hub.mjs`. Known pending approvals share one configurable 60-second read-only window; known public links share one configurable 90-second anonymous-access window. Request time counts against the batch-wide deadline. Use `--approval-timeout` / `CH_APPROVAL_TIMEOUT` and `--public-link-timeout` / `CH_PUBLIC_LINK_TIMEOUT` (seconds). Never recreate resources or repeat uncertain approval writes to absorb delay. An explicitly approved NEW upload run uses `--initialize`; a resume never does. Check `upload-result.json`, not just non-empty URLs. Without Content Hub credentials, preserve a manual-image handoff and do not claim automated uploads succeeded.
 2. Set `contract: "demo-framework-v2"` and include the inspected `targetReview` and approved shared-design targets. Prepare the reviewed, field-ready execution plan using `.agents/skills/sitecore-build-demo/assets/execution-plan.template.json`. Resolve project paths from configuration and verify IDs/field types. Record explicit optionality and explicit blanks; omitted content is not permission to blank fields. Give each executed section a distinct stable `key`. Carry its mapped `datasourceItemName` into `name` so repeated sections remain traceable to the approved design.
@@ -261,17 +263,14 @@ The theme takes effect on next dev server restart. All 18 components pick up the
 
 ### Phase 5 — Build custom components (if any)
 
-For each section in the build plan with `matchType: "custom"`:
-
-Do this **before Phase 3's execution plan** (see the ordering note in Phase 3); the steps are numbered here for reference only.
+For approved `matchType: "custom"` sections, resolve each missing component once **before Phase 2.5 mapping**. Reuse verified definitions when reaching this section later.
 
 1. Use the appropriate Sitecore creation skill (simple/list/context-only)
 2. Follow the `customComponents` section of the build plan for field specs
 3. Build the component from scratch with the client theme applied
-4. Include its client datasource as a section in the Phase 3 execution plan — do not populate it by hand
-5. Update the manifest (template, rendering, datasource folder, example item, variants)
-6. Register in Available Renderings
-7. Register in component-map.ts
+4. Register in Available Renderings
+5. Register in component-map.ts
+6. Verify and update the manifest (template fields, rendering, datasource folder, example item, variants)
 
 Custom components must be fully built before page assembly so they can be placed alongside template components in a single pass.
 
@@ -325,7 +324,9 @@ Run only if `phases.phase6_5_search.included` is `true`. Otherwise skip setup an
 
 - Reuse the Start Check source probe if current. A missing source is a user setup task; seed can run without it, connect needs its ID.
 - Let seed do the article reads, gap filling and write verification. Use `seed-result.json` (`created`, `filled`, `unchanged`, `issues`) for its corpus only, not as a count of all CMS articles. No second inventory. Keep the same recovery, hand-off and read-back rules.
-- Pass the approved `--home-placement after-hero` or `--home-placement none` to connect. For a named position use `none` and record that position as a Pages task. Report `seed-result.json` and `connect-result.json`, including `sharedSandboxImages`, `manualPlacements` and `cleanupDatasources` in Manual Tasks.
+- Keep the approved `homePlacement` in progress. Pass `after-hero` or an explicit decline (`none`) through to connect. For a **named position**, use `--home-placement none` only as the connector argument, never as the recorded decision. This skips both Latest creation and placement, even on `complete`.
+- For a named position, check for a compatible `SearchCollection` datasource: `RelatedToCurrentPage` off, correct source and mappings, heading "Latest Articles", three items by publication date descending. Record its verified ID. If missing, list creation with approval and read-back as pending. Record a Pages task to place or move the instance at the approved position and assign that datasource. Check for an existing instance first; never duplicate it.
+- Include these tasks in Manual Tasks even if absent from `connect-result.json`. Report seed and connect results, including `sharedSandboxImages`, `manualPlacements` and `cleanupDatasources`.
 - Hand off one publish for the build and Search together. After publishing, follow the search skill's push and showcase redeploy guidance (cached pages); verify once in Phase 8.
 
 ### Phase 7 — Summary
@@ -336,9 +337,10 @@ Read the upload, population and assembly results, plus seed and connect results 
 
 **Verify Layout JSON before summarizing.** After assembly and any Phase 6.5 changes, use the demo session's read-only Marketer tools. Reuse evidence for the same target and language only if still current after the last relevant change.
 
-1. **Targets.** Join `execution-plan.json` `sections` to `assembly-result.json` `instances` one-to-one by `key`. Use the plan's `pageId` for page sections and each `sharedDesign.pageId` separately for Header and Footer. For Search, use `connect-result.json` `placements[].instanceId` and the approved targets (Home, `/Articles`, Article Layout); account for updated datasources too. For new insertions (including replacements), check all planned rendering IDs against `get_allowed_comps_by_ph` once per target and placeholder.
+1. **Targets.** Join `execution-plan.json` `sections` to `assembly-result.json` `instances` one-to-one by `key`. Use the plan's `pageId` for page sections and each `sharedDesign.pageId` separately for Header and Footer. For Search, use `connect-result.json` `placements[].instanceId` where available and the approved targets (Home, `/Articles`, Article Layout); account for updated datasources too. For new insertions (including replacements), check all planned rendering IDs against `get_allowed_comps_by_ph` once per target and placeholder.
 2. **Instances.** Inspect `get_components_on_page` per page or partial design (ID mapping: `scripts/lib/marketer.cjs`). Match each key to a distinct UID on its target by `componentInstanceId`, never by name or position. After replacement use the new UID, not `previousInstanceId` or `existingInstanceId`. Compare GUIDs ignoring braces, hyphens and case.
 3. **Wiring.** Check the instance against the planned `renderingId`, `placeholder` (inspected original for shared designs) and `variant`. Match `parameters.FieldNames` by name or verified Variant Definition ID; never infer `Default`. Check `datasourceId` against assembly and the same key's `datasourceItems[].itemId` in `population-result.json`. For Search use the corresponding connect evidence, not a guessed assembly key.
+   - **When Latest is approved**, compare the Home read-back to the approved placement. Verify and record the instance UID, datasource ID, placeholder and position relative to the intended anchor. For manual placement identify the instance by rendering and verified datasource even without a connect record. For `after-hero`, verify it immediately follows the intended hero in `headless-main`, including pre-existing instances marked `present`. If misplaced, record a Pages correction and recheck after the change.
 4. **Layout.** For new or modified components, use `get_page_html` at most once per page and language in this review. Reuse a consuming page for partial designs (Home for Header/Footer, one seeded article for Article Layout). If it exposes Layout JSON, locate each `uid` in the nested route placeholders and cross-check its placeholder, `componentName`, `dataSource` and `params.FieldNames` against the expected wiring.
 5. **Props.** Read the variant's TSX. Compare the resolved layout to the exact paths and shapes it consumes and the approved values: e.g. `fields.PrimaryLink.value.href`, route fields or `fields.data.datasource.children.results` (count, order and child `jsonValue` fields). A raw GUID fails where TSX requires a resolved item's fields, not where it expects an ID. Allow intentional optional blanks per `fieldRules`; preserve recorded whitespace exceptions.
 
@@ -420,6 +422,7 @@ Pushing the demo branch deploys the showcase. Only push when the user asks (see 
    Read `docs/ai/demos/<client>/verify-result.json`. Check `url` and `checkedAt` for this run and compare `buildSha` to the same expected SHA again. Require `ok: true` and passing Home, indexing policy (ADR 0012), linked-page and applicable Search checks. Report `passed/total`, failures and `skipped` separately: `ok` covers executed checks only. The browser protocols run headless, so no analytics events are expected.
 4. Check the actual showcase against the approved screenshot: client colors, typography and logo, rendered hero and image, working CTA and destination, and usable mobile layout. Confirm in Pages that the editing host renders the components and their fields are editable. Record a short observation for each; a missing React rendering fails delivery even on HTTP 200.
    - For approved Search, require `/Articles`, results and facets, Related, header suggestions and Latest at the approved Home position unless `none`. A missing required feature fails verification. `--skip-search` leaves requested Search pending; rerun without it. Excluded Search is not applicable. Missing/null decision or URL alone → auto-detect, not proof of approval. Invalid `included` (e.g. `"true"`) → configuration error (exit 1); check the recorded decision, not an older result.
+   - When Latest is required, confirm its position on deployed Home. `collection-verify.mjs` does not check placement. **Ready to present** requires both this observation and the Phase 7 instance evidence.
 5. **Even on a blocker**, update the same three rows in `demo-summary.md`. Refresh stale Layout evidence after changes. Mirror remaining failures and pending checks with next actions in Manual Tasks and `manual-tasks.md`; remove resolved tasks. Preserve the original automated result and recovery records. Report the updated handoff to the user.
 
 ## Output files

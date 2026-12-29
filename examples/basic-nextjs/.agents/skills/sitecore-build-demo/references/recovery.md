@@ -23,7 +23,11 @@ The normalized plan is a required, reviewed projection of the approved build/con
 
 ## Uploads
 
-For an explicitly approved **new demo upload** with fresh extractor output, the coordinator first runs selection once, after validating the whole map. Pass the exact UTC string supplied to the mapper. Check that every required image has an unambiguous mapping, including shared logos, children, custom/variant fields and approved posters. Do not infer that an empty or incomplete map means no images are required.
+For an explicitly approved **new demo upload** with fresh extractor output, the coordinator validates the whole map before selection. Check shared logos, children, custom/variant fields and approved posters. Each poster must match an image field on its own section or one of its children.
+
+**Downloads but zero mapped references:** If the manifest has downloaded images and `summary.imageFieldsMapped` is zero, compare the downloads with the approved plan and image fields. Proceed only after confirming that none are needed. If a mapping is missing or uncertain, resolve it first.
+
+Run selection once with the exact UTC string supplied to the mapper.
 
 ```bash
 node .agents/skills/sitecore-build-demo/scripts/select-demo-images.cjs --client <client-kebab> --mapped-at '<UTC>'

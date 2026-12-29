@@ -57,8 +57,14 @@ function mappedSources(plan, map, mappedAt) {
     }
   }
   check(fields === map.summary.imageFieldsMapped, 'inconsistent image field count');
-  for (const task of map.manualVideoTasks ?? []) {
-    check(!task.posterImage || sources.has(task.posterImage), 'unmapped video poster');
+  for (const { position, posterImage } of map.manualVideoTasks ?? []) {
+    if (!posterImage) continue;
+    const section = map.sections.find((s) => s.position === position);
+    check(
+      section && [section, ...section.children].some((item) =>
+        item.imageFields.some(({ src }) => src === posterImage)),
+      'unmapped video poster at the specified position',
+    );
   }
   return sources;
 }

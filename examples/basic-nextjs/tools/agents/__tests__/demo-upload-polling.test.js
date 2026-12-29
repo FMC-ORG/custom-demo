@@ -250,6 +250,17 @@ describe('new demo image selection before upload', () => {
     expect(f.calls).toMatchObject(writes);
   });
 
+  test('a section and a child in another position can share the same video poster', () => {
+    map.sections[0].imageFields.push(field(4, 'Poster'));
+    map.summary.imageFieldsMapped++;
+    map.manualVideoTasks = [{ position: 1, posterImage: src(4) }, { position: 2, posterImage: src(4) }];
+    save();
+    const result = select();
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ selected: 8, skipped: 16, failed: 0 });
+    expect(read()[4]).toEqual(manifest[4]);
+  });
+
   test('an unrelated failure stays visible and is not marked unused', () => {
     Object.assign(manifest[0], { status: 'failed', localFile: null, error: 'HTTP 404' });
     save();
@@ -264,7 +275,8 @@ describe('new demo image selection before upload', () => {
     ['screenshot-only map', () => map.sections.forEach(s => { s.contentSource = 'screenshot'; })],
     ['missing shared reference', () => { map.sections[2].imageFields[0].src = ''; }],
     ['repeated position', () => { map.sections[1].position = 1; }],
-    ['poster not mapped', () => { map.manualVideoTasks = [{ posterImage: src(11) }]; }],
+    ['poster not mapped', () => { map.manualVideoTasks = [{ position: 2, posterImage: src(11) }]; }],
+    ['poster mapped only at other positions', () => { map.manualVideoTasks = [{ position: 2, posterImage: src(20) }]; }],
     ['conversion required', () => { manifest[20].conversionNeeded = true; }],
     ['previous selection', () => { manifest[0].status = 'skipped-unmapped'; }],
     ['existing upload state', () => { manifest[0].uploadStatus = 'needs-reconciliation'; }],

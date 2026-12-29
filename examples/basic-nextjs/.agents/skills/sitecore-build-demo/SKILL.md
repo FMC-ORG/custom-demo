@@ -139,7 +139,7 @@ Follow `sitecore-analyze-site` (see **Subskill handoff**) after the Start Check,
    - `apiAddable: false` — context-only component (no datasource template), must be added manually in Pages editor
 
    Components with no datasource template cannot be added through this API. Do not classify header/footer by name: inspect the manifest and rendering. Datasource-backed Header/Footer content is populated normally, and `placement: "partial-design"` is automatically wired to the exact inspected instance by the assembly helper. The approved complete-build plan includes this mandatory switch and discloses shared page impact. Missing/incompatible targets require a separate repair decision.
-3. Finalize both files:
+3. Include a proposed `matchedComponent.manifestName` for each custom section in the plan for approval. It must match the definition verified before mapping; a proposal is not proof of availability. Finalize both files:
    - `docs/ai/demos/<client-kebab>/build-plan.yaml` — machine-readable plan for subsequent phases
    - `docs/ai/demos/<client-kebab>/build-plan-summary.md` — human-readable summary using the template at `.agents/skills/sitecore-analyze-site/assets/build-plan-summary.template.md`
 4. Include in the summary:
@@ -170,14 +170,14 @@ The user must say "approved", "go ahead", "looks good", or equivalent before Pha
 
 Map content locally **before any recovery journal starts**. Check the demo directory directly for existing work. On resume preserve the map, projected IDs and frozen execution plan; follow **Resume a demo build**. Never regenerate inputs once population has begun.
 
-**Step 1 — Run the content extractor script:**
+**Step 1 — Run the content extractor script** with a new or empty `images/` directory. Wait for it to exit successfully before using its output: up to three downloads run at once and the ordered manifest is written last. Never start a mapper on partial files.
 ```bash
 node .agents/skills/sitecore-build-demo/scripts/content-extractor.mjs --url <CLIENT_URL> --output docs/ai/demos/<client-kebab> --download-images
 ```
 
 This produces:
 - `docs/ai/demos/<client-kebab>/extracted-content.json` — structured content per section
-- `docs/ai/demos/<client-kebab>/images/` — all section images downloaded locally
+- `docs/ai/demos/<client-kebab>/images/` — downloaded source files, including unused alternatives
 - `docs/ai/demos/<client-kebab>/images/image-manifest.json` — maps each image to its source URL, local file, and section
 
 The `extracted-content.json` contains:
@@ -186,7 +186,7 @@ The `extracted-content.json` contains:
 - Source language detection
 - Background color hints per section
 
-**Before mapping:** Reuse verified component definitions. For missing approved `customComponents`, the coordinator follows Phase 5 now, including its creation approvals and environment checks. Read back parent and child field names and types as applicable and update the manifest. If any definition remains unresolved, stop before mapping.
+**Before mapping:** Reuse verified component definitions. For missing approved `customComponents`, the coordinator follows Phase 5 now, including its creation approvals and environment checks. Read back parent and child field names and types as applicable and update the manifest. Require the approved `matchedComponent.manifestName` for each position, including custom sections. Resolve any missing or inconsistent identity before mapping.
 
 **Step 2 — Run `sitecore-map-content`** (see **Subskill handoff**) once for the whole approved plan, without partial maps or later merges. Give the mapper the client name, exact input/output paths and a fresh UTC timestamp for `client.mappedAt` on each attempt. For screenshot-only builds or failed extraction use the approved plan's content, mark `contentSource: "screenshot"` and report reduced accuracy. Never use a stale extraction.
 
@@ -202,7 +202,7 @@ For Pi delegation use **Optional Pi handoff via Herdr** only after plan approval
 
 Include datasource-backed custom sections in the same execution plan using their verified template, folder and rendering IDs. Populate them through the same helper, never by hand. The plan is frozen once population starts.
 
-1. Upload images through `.agents/skills/sitecore-build-demo/scripts/upload-to-content-hub.mjs`. Known pending approvals share one configurable 60-second read-only window; known public links share one configurable 90-second anonymous-access window. Request time counts against the batch-wide deadline. Use `--approval-timeout` / `CH_APPROVAL_TIMEOUT` and `--public-link-timeout` / `CH_PUBLIC_LINK_TIMEOUT` (seconds). Never recreate resources or repeat uncertain approval writes to absorb delay. An explicitly approved NEW upload run uses `--initialize`; a resume never does. Check `upload-result.json`, not just non-empty URLs. Without Content Hub credentials, preserve a manual-image handoff and do not claim automated uploads succeeded.
+1. For a **new** automated demo upload, follow **Uploads** in `references/recovery.md`: select mapped images once after the coordinator gate, then upload through `.agents/skills/sitecore-build-demo/scripts/upload-to-content-hub.mjs`. On resume skip selection. Reuse each verified result for every matching section and child field by exact `src`, not by filename or the first section that downloaded it. Known pending approvals share one configurable 60-second read-only window; known public links share one configurable 90-second anonymous-access window. Request time counts against the batch-wide deadline. Use `--approval-timeout` / `CH_APPROVAL_TIMEOUT` and `--public-link-timeout` / `CH_PUBLIC_LINK_TIMEOUT` (seconds). Never recreate resources or repeat uncertain approval writes to absorb delay. An explicitly approved NEW upload run uses `--initialize`; a resume never does. Check `upload-result.json`, not just non-empty URLs. Without Content Hub credentials, preserve a manual-image handoff and do not claim automated uploads succeeded.
 2. Set `contract: "demo-framework-v2"` and include the inspected `targetReview` and approved shared-design targets. Prepare the reviewed, field-ready execution plan using `.agents/skills/sitecore-build-demo/assets/execution-plan.template.json`. Resolve project paths from configuration and verify IDs/field types. Record explicit optionality and explicit blanks; omitted content is not permission to blank fields. Give each executed section a distinct stable `key`. Carry its mapped `datasourceItemName` into `name` so repeated sections remain traceable to the approved design.
 3. Create client datasource instances, never change example items or shared templates. Header/footer datasources are included when configured on their renderings; their `placement: "partial-design"` affects assembly, not whether content is populated. The NavigationHeader template also has a **Search** section (`SearchIndex`, `TitleMapping`, `LinkMapping`, `MaxSuggestions`, `ResultsPage`): copy its values from the current header datasource into the client header's fields unless the plan sets them, or the header search box disappears.
 4. Invoke `.agents/skills/sitecore-build-demo/scripts/demo-recovery.cjs` with `--phase populate`, the plan, and the demo directory. Use `--initialize` only for an explicitly approved NEW phase. Follow the durable **claim → marketer MCP call once → reply → step** protocol in the reference.
@@ -378,7 +378,8 @@ Generate `docs/ai/demos/<client-kebab>/demo-summary.md` using the template at `.
 3. **Theme section** — from the theme YAML produced in Phase 1
 
 4. **Image Upload Summary** — read `docs/ai/demos/<client>/images/image-manifest.json`:
-   - Count entries by verified upload stages: `"uploaded"` with approved asset and verified public link = OK; `"asset-created"` / `"approved"` = incomplete; `"needs-reconciliation"` = unknown effect; `"failed"` = confirmed rejection; unattempted downloaded inputs = skipped. Include incomplete/unknown targets in the unresolved table, never in successful uploads.
+   - Report `status: "skipped-unmapped"` separately as unused downloads, outside the upload denominator and manual tasks. Report extraction failures separately (`status: "failed"`, `error`); a missing mapped image blocks its target.
+   - Count targets by verified upload stages (`uploadStatus`): `"uploaded"` with approved asset and verified public link = OK; `"asset-created"` / `"approved"` = incomplete; `"needs-reconciliation"` = unknown effect; `"failed"` = confirmed rejection; unattempted downloaded inputs = skipped. Include incomplete/unknown targets in the unresolved table, never in successful uploads.
    - **Summary table**: show totals per result category
    - **If all OK**: show the NOTE callout, include the Successful Uploads table for reference
    - **If any failed**: show the WARNING callout + Failed/Skipped Images table. For each failed image, pull `uploadError` from the manifest entry to populate the Error column
@@ -461,7 +462,7 @@ docs/ai/demos/<client-kebab>/
 - **Never recreate template components** — they already exist, just populate their datasource items with client content
 - **Always use the manifest** for item IDs — don't re-resolve paths that are already cached
 - **Always present the plan before executing** — the SE must approve the theme and build plan
-- **Automate images via Content Hub** — download during Phase 2.5 (`--download-images`), upload + approve + create public link via `upload-to-content-hub.mjs` in Phase 3 Step 1, set Image fields using DAM format (`<Image src="..." dam-id="..." />`). Requires Content Hub credentials in `credentials.local.yaml`. Fall back to manual `images-to-upload.md` if no credentials.
+- **Automate images via Content Hub** — download during Phase 2.5 (`--download-images`), select mapped downloads before a new batch, upload + approve + create public link via `upload-to-content-hub.mjs` in Phase 3 Step 1, set Image fields using DAM format (`<Image src="..." dam-id="..." />`). Requires Content Hub credentials in `credentials.local.yaml`. Fall back to manual `images-to-upload.md` if no credentials.
 - **Plan variants, don't click them** — set `variant` on every section of the execution plan. Assembly applies it to added instances and to approved replacements (`replace`, `sharedDesign.replace`); only non-replaced reused/shared instances stay in the manual variant checklist. See `docs/ai/reference/agent-api-limitations.md`.
 - **Use `insertAfterComponentId` for ordering** — add components sequentially, passing the previous component's instance ID to maintain build-plan order
 - **Use the existing Home page by default** — do not create a new subpage unless the user explicitly asks. The Home page already has the correct Page Design and URL routing. Propose removing leftover OOB components (`removeInstances`) or note them for manual cleanup.

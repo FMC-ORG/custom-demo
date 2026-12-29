@@ -23,7 +23,15 @@ The normalized plan is a required, reviewed projection of the approved build/con
 
 ## Uploads
 
-For an explicitly approved NEW upload run:
+For an explicitly approved **new demo upload** with fresh extractor output, the coordinator first runs selection once, after validating the whole map. Pass the exact UTC string supplied to the mapper. Check that every required image has an unambiguous mapping, including shared logos, children, custom/variant fields and approved posters. Do not infer that an empty or incomplete map means no images are required.
+
+```bash
+node .agents/skills/sitecore-build-demo/scripts/select-demo-images.cjs --client <client-kebab> --mapped-at '<UTC>'
+```
+
+Only unused downloads become `skipped-unmapped`; files, failures and exact source references remain. Review the counts. Exit 2 stops initialization: resolve the reported gap, never upload everything as a fallback. Do not select on resume, after any journal or upload state, or for Search, screenshot-only or manual-image workflows. If interrupted between selection and initialization, verify the unchanged selection against the same approved inputs; do not reclassify it.
+
+With the selected manifest, initialize the approved NEW batch:
 
 ```bash
 node .agents/skills/sitecore-build-demo/scripts/upload-to-content-hub.mjs --images-dir docs/ai/demos/<client>/images --initialize

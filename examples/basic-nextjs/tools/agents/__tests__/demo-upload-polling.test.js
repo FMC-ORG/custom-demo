@@ -1,6 +1,8 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const sharp = require('sharp');
 const {
   uploadImages,
 } = require('../../../.agents/skills/sitecore-build-demo/scripts/lib/uploads.cjs');
@@ -10,7 +12,7 @@ beforeEach(() => {
   directory = temporary();
 });
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
-function fixture(count = 3) {
+function fixture(count = 3, imageDir = directory) {
   let time = 0;
   const sleeps = [];
   const assets = [];
@@ -21,7 +23,7 @@ function fixture(count = 3) {
     status: 'downloaded',
     alt: 'A & B',
   }));
-  for (const image of manifest) fs.writeFileSync(path.join(directory, image.localFile), 'test');
+  for (const image of manifest) fs.writeFileSync(path.join(imageDir, image.localFile), 'test');
   const api = {
     createAsset: async () => {
       calls.createAsset++;
@@ -52,7 +54,7 @@ function fixture(count = 3) {
     },
   };
   const options = {
-    directory,
+    directory: imageDir,
     manifest,
     environment: { host: 'https://hub.example' },
     api,
@@ -184,4 +186,105 @@ test('approval deadline preserves pending assets and independent approved images
   expect(f.calls.approve).toBe(1); // already-approved asset never needed a write
   expect(f.calls.createAsset).toBe(2);
   expect(f.calls.createLink).toBe(2);
+});
+
+describe('new demo image selection before upload', () => {
+  const cli = path.resolve(__dirname, '../../../.agents/skills/sitecore-build-demo/scripts/select-demo-images.cjs');
+  const mappedAt = '2026-05-10T12:00:00Z';
+  const select = () => spawnSync(process.execPath, [cli, '--client', 'demo', '--mapped-at', mappedAt],
+    { cwd: directory, encoding: 'utf8' });
+  const src = id => `https://cdn.example/image?size=full&id=${id}`;
+  const field = (id, field = 'Photo') => ({ field, src: src(id) });
+  let f, images, manifest, map, file, mapFile;
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const save = () => {
+    fs.writeFileSync(file, JSON.stringify(manifest));
+    fs.writeFileSync(mapFile, JSON.stringify(map));
+  };
+  beforeEach(async () => {
+    const demo = path.join(directory, 'docs/ai/demos/demo');
+    images = path.join(demo, 'images');
+    fs.mkdirSync(images, { recursive: true });
+    file = path.join(images, 'image-manifest.json');
+    mapFile = path.join(demo, 'content-map.yaml');
+    f = fixture(24, images);
+    manifest = f.options.manifest;
+    const png = await sharp({ create: { width: 200, height: 100, channels: 3, background: '#036' } }).png().toBuffer();
+    manifest.forEach((image, i) => {
+      Object.assign(image, { src: src(i), extension: 'png', fileSize: png.length, sectionPosition: 1 });
+      fs.writeFileSync(path.join(images, image.localFile), png);
+    });
+    const client = { name: 'Demo', mappedAt };
+    const sections = ['NavigationHeader', 'CustomCards', 'SiteFooter'].map((componentName, position) => ({
+      componentName, manifestName: componentName, position: position + 1, kind: 'list', contentSource: 'extractor',
+      children: [], imageFields: [field(20, 'BrandLogo')],
+    }));
+    sections[1].imageFields = [field(2, 'VariantBanner')];
+    sections[1].children = [1, 4, 6, 8, 10, 12].map(id => ({ imageFields: [field(id)] }));
+    map = { client, sections, summary: { totalSections: 3, imageFieldsMapped: 9 } };
+    fs.writeFileSync(path.join(demo, 'build-plan.yaml'), JSON.stringify({ contract: 'demo-framework-v2', client,
+      sections: sections.map(({ position, manifestName }) => ({ position, matchedComponent: { manifestName } })),
+    }));
+    save();
+  });
+
+  test.each([24, 8])('%i unique uploads with no extra writes on resume', async count => {
+    if (count === 8) {
+      const result = select();
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ selected: 8, skipped: 16, failed: 0 });
+      expect(read()).toEqual(manifest.map((image, i) => [1, 2, 4, 6, 8, 10, 12, 20].includes(i)
+        ? image : { ...image, status: 'skipped-unmapped' }));
+      expect(JSON.parse(fs.readFileSync(mapFile, 'utf8'))).toEqual(map);
+      for (const { localFile } of manifest) expect(fs.existsSync(path.join(images, localFile))).toBe(true);
+    }
+    const upload = initialize => uploadImages({ ...f.options, manifest: read(), initialize });
+    const writes = { createAsset: count, approve: count, createLink: count };
+    expect((await upload(true)).status).toBe('complete');
+    expect(f.calls).toMatchObject(writes);
+    expect(read().filter(x => x.status === 'skipped-unmapped')).toHaveLength(24 - count);
+    const before = fs.readFileSync(file);
+    expect(select().status).toBe(2);
+    expect(fs.readFileSync(file)).toEqual(before);
+    expect((await upload(false)).status).toBe('complete');
+    expect(f.calls).toMatchObject(writes);
+  });
+
+  test('an unrelated failure stays visible and is not marked unused', () => {
+    Object.assign(manifest[0], { status: 'failed', localFile: null, error: 'HTTP 404' });
+    save();
+    expect(JSON.parse(select().stdout)).toEqual({ selected: 8, skipped: 15, failed: 1 });
+    expect(read()[0]).toEqual(manifest[0]);
+  });
+
+  test.each([
+    ['started population', () => { map.datasourceItems = []; }],
+    ['frozen execution plan', () => fs.writeFileSync(path.join(images, '../execution-plan.json'), '{}')],
+    ['inconsistent reference count', () => { map.summary.imageFieldsMapped = 8; }],
+    ['screenshot-only map', () => map.sections.forEach(s => { s.contentSource = 'screenshot'; })],
+    ['missing shared reference', () => { map.sections[2].imageFields[0].src = ''; }],
+    ['repeated position', () => { map.sections[1].position = 1; }],
+    ['poster not mapped', () => { map.manualVideoTasks = [{ posterImage: src(11) }]; }],
+    ['conversion required', () => { manifest[20].conversionNeeded = true; }],
+    ['previous selection', () => { manifest[0].status = 'skipped-unmapped'; }],
+    ['existing upload state', () => { manifest[0].uploadStatus = 'needs-reconciliation'; }],
+    ['missing exact URL', () => { map.sections[0].imageFields[0].src = src(99); }],
+    ['ambiguous source', () => { manifest[0].src = src(20); }],
+    ['ambiguous field', () => { map.sections[0].imageFields.push(field(3, 'BrandLogo')); map.summary.imageFieldsMapped++; }],
+    ['failed download', () => Object.assign(manifest[1], { localFile: null, status: 'failed' })],
+    ['missing file', () => fs.unlinkSync(path.join(images, '1.png'))],
+    ['bad bytes', () => fs.writeFileSync(path.join(images, '1.png'), Buffer.alloc(manifest[1].fileSize))],
+    ['incomplete child', () => { delete map.sections[1].children[0].imageFields; }],
+    ['incomplete map', () => { map.sections.pop(); map.summary.totalSections--; map.summary.imageFieldsMapped--; }],
+    ['stale map', () => { map.client.mappedAt = 'earlier'; }],
+    ['prior asset on unused row', () => { manifest[0].assetId = 'existing'; }],
+    ['Search image', () => { manifest[0].articleName = 'Article'; }],
+    ['journal only', () => fs.writeFileSync(path.join(images, 'recovery-uploads.json'), 'existing')],
+    ['result only', () => fs.writeFileSync(path.join(images, 'upload-result.json'), 'existing')],
+  ])('%s stops before changing the manifest', (_, change) => {
+    change();
+    save();
+    expect(select().status).toBe(2);
+    expect(fs.readFileSync(file, 'utf8')).toBe(JSON.stringify(manifest));
+  });
 });

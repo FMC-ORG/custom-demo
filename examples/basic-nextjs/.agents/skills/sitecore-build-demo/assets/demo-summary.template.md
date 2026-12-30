@@ -92,9 +92,11 @@
 | Uploaded, pending approval | {{IMAGES_PENDING_APPROVAL}} |
 | Failed / incomplete / needs reconciliation | {{IMAGES_FAILED}} |
 | Skipped (no credentials) | {{IMAGES_SKIPPED}} |
-| **Total** | **{{IMAGES_TOTAL}}** |
+| **Total upload targets** | **{{IMAGES_TOTAL}}** |
 
-<!-- If IMAGES_OK == IMAGES_TOTAL, show this: -->
+Outside the upload totals: {{IMAGES_UNMAPPED}} unused downloads (`skipped-unmapped`); {{DOWNLOAD_FAILURES}} failed downloads. List any missing required image as a blocker.
+
+<!-- If IMAGES_OK == IMAGES_TOTAL and IMAGES_TOTAL > 0, show this: -->
 > [!NOTE]
 > All {{IMAGES_TOTAL}} images have verified asset approval and anonymous public links. Confirm datasource-field population separately in the content result.
 

@@ -36,7 +36,7 @@
  */
 
 import { chromium } from 'playwright';
-import { writeFileSync, mkdirSync, existsSync, statSync } from 'fs';
+import { writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import https from 'https';
 import http from 'http';
@@ -82,6 +82,11 @@ if (!siteUrl) { console.error('Error: --url is required'); process.exit(1); }
 if (!outputDir) { console.error('Error: --output is required'); process.exit(1); }
 
 mkdirSync(outputDir, { recursive: true });
+const imagesDir = join(outputDir, 'images');
+if (downloadImages && existsSync(imagesDir) && readdirSync(imagesDir).length) {
+  console.error('Error: images directory is not empty; preserve existing inputs and recovery records.');
+  process.exit(1);
+}
 
 console.log(`[extractor] Starting: ${siteUrl}`);
 console.log(`[extractor] Output: ${outputDir}`);
@@ -904,7 +909,6 @@ try {
 
   // ── Download images (optional) ─────────────────────────────
   if (downloadImages) {
-    const imagesDir = join(outputDir, 'images');
     mkdirSync(imagesDir, { recursive: true });
 
     // Collect all unique image URLs
@@ -929,18 +933,24 @@ try {
     console.log(`[extractor] Downloading ${allImages.length} images...`);
 
     // Returns the bytes and Content-Type; the file is written once its real type is known.
-    const downloadFile = (url) => new Promise((resolve, reject) => {
+    const downloadFile = (url, redirects = 0) => new Promise((resolve, reject) => {
       const protocol = url.startsWith('https') ? https : http;
       const req = protocol.get(url, {
         timeout: 15000,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Referer': siteUrl },
       }, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          const redir = res.headers.location.startsWith('http') ? res.headers.location : new URL(res.headers.location, url).href;
-          downloadFile(redir).then(resolve).catch(reject);
+          res.destroy();
+          if (redirects >= 10) return reject(new Error('too many redirects'));
+          try {
+            const nextUrl = new URL(res.headers.location, url).href;
+            downloadFile(nextUrl, redirects + 1).then(resolve, reject);
+          } catch (error) {
+            reject(error);
+          }
           return;
         }
-        if (res.statusCode !== 200) { reject(new Error(`HTTP ${res.statusCode}`)); return; }
+        if (res.statusCode !== 200) { res.destroy(); reject(new Error(`HTTP ${res.statusCode}`)); return; }
         const chunks = [];
         res.on('data', chunk => chunks.push(chunk));
         res.on('end', () => resolve({ buffer: Buffer.concat(chunks), contentType: res.headers['content-type'] || '' }));
@@ -950,14 +960,13 @@ try {
       req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
     });
 
-    const manifest = [];
+    const results = new Array(allImages.length);
     let dlOk = 0, dlFail = 0, dlSkip = 0;
 
-    for (let i = 0; i < allImages.length; i++) {
-      const img = allImages[i];
+    async function downloadOne(img, i) {
       try {
         // Skip tiny inline data: URIs
-        if (img.src.startsWith('data:') && img.src.length < 1000) { dlSkip++; continue; }
+        if (img.src.startsWith('data:') && img.src.length < 1000) { dlSkip++; return; }
 
         const downloaded = await downloadFile(img.src);
         // Type by content, not by URL: many image URLs have no extension (CDNs, Next.js routes).
@@ -971,9 +980,10 @@ try {
         // Skip tracking pixels (< 200 bytes, except SVGs which can be small but real)
         let fileSize = 0;
         try { fileSize = statSync(localPath).size; } catch {}
-        if (fileSize < 200 && ext !== 'svg' && !normalized.convertedFrom) { dlSkip++; continue; }
+        if (fileSize < 200 && ext !== 'svg' && !normalized.convertedFrom) { dlSkip++; return; }
 
-        manifest.push({
+        dlOk++;
+        return {
           src: img.src,
           alt: img.alt || '',
           localFile: safeName,
@@ -984,10 +994,10 @@ try {
           type: img.type || 'unknown',
           fileSize,
           status: 'downloaded',
-        });
-        dlOk++;
+        };
       } catch (err) {
-        manifest.push({
+        dlFail++;
+        return {
           src: img.src,
           alt: img.alt || '',
           localFile: null,
@@ -995,11 +1005,20 @@ try {
           type: img.type || 'unknown',
           status: 'failed',
           error: err.message,
-        });
-        dlFail++;
+        };
       }
     }
 
+    // Claim source indexes synchronously; completion order cannot affect filenames or rows.
+    let next = 0;
+    async function worker() {
+      while (next < allImages.length) {
+        const i = next++;
+        results[i] = await downloadOne(allImages[i], i);
+      }
+    }
+    await Promise.all([worker(), worker(), worker()]);
+    const manifest = results.filter(Boolean);
     writeFileSync(join(imagesDir, 'image-manifest.json'), JSON.stringify(manifest, null, 2));
     console.log(`[extractor] ${dlOk} downloaded, ${dlFail} failed, ${dlSkip} skipped -> ${imagesDir}/`);
   }

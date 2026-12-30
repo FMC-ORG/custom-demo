@@ -4,7 +4,7 @@ Applies to fresh builds using `contract: "demo-framework-v2"`, an inspected targ
 
 ## Inputs and ownership
 
-Before any recovery journal starts, the Phase 2.5 mapper may run independently for local preparation only. It is the sole writer of the new `content-map.yaml`. Confirm its exit before an inline retry or starting recovery. Once recovery starts, preserve the approved inputs and any projected IDs; never remap on resume.
+Only before recovery starts, Pi may delegate local preparation via the optional Herdr handoff in `sitecore-build-demo`. The Phase 2 analyst alone writes a new `build-plan.yaml` draft while the coordinator inspects the target read-only. After confirmed exit and disk validation, the coordinator owns the plan; only the final plan can be approved. After approval and extraction a separate mapper may write only the new `content-map.yaml`. Confirm termination before any inline retry or recovery. Never regenerate approved inputs or overwrite projected IDs on resume.
 
 After Phase 2 approval and content map validation, prepare `execution-plan.json` in the client demo directory using `.agents/skills/sitecore-build-demo/assets/execution-plan.template.json`.
 
@@ -23,7 +23,19 @@ The normalized plan is a required, reviewed projection of the approved build/con
 
 ## Uploads
 
-For an explicitly approved NEW upload run:
+For an explicitly approved **new demo upload** with fresh extractor output, the coordinator validates the whole map before selection. Check shared logos, children, custom/variant fields and approved posters. Each poster must match an image field on its own section or one of its children.
+
+**Downloads but zero mapped references:** If the manifest has downloaded images and `summary.imageFieldsMapped` is zero, compare the downloads with the approved plan and image fields. Proceed only after confirming that none are needed. If a mapping is missing or uncertain, resolve it first.
+
+Run selection once with the exact UTC string supplied to the mapper.
+
+```bash
+node .agents/skills/sitecore-build-demo/scripts/select-demo-images.cjs --client <client-kebab> --mapped-at '<UTC>'
+```
+
+Only unused downloads become `skipped-unmapped`; files, failures and exact source references remain. Review the counts. Exit 2 stops initialization: resolve the reported gap, never upload everything as a fallback. Do not select on resume, after any journal or upload state, or for Search, screenshot-only or manual-image workflows. If interrupted between selection and initialization, verify the unchanged selection against the same approved inputs; do not reclassify it.
+
+With the selected manifest, initialize the approved NEW batch:
 
 ```bash
 node .agents/skills/sitecore-build-demo/scripts/upload-to-content-hub.mjs --images-dir docs/ai/demos/<client>/images --initialize

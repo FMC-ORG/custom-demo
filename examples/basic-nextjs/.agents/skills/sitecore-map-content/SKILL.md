@@ -273,12 +273,10 @@ The extractor may capture 50-100+ images per site (different resolutions, decora
 - Duplicate images at different resolutions (keep the largest)
 - Decorative icons and UI chrome (arrows, close buttons, social icons)
 - Tracking pixels and spacer images
-- Images from the navigation or footer (unless mapping to NavigationHeader BrandLogo or SiteFooter BrandLogo)
+- Navigation or footer images without a mapped field (keep logos and other mapped images)
 - Background gradient images
 
-**How to deduplicate:** Compare the filename portion of URLs (strip query params and resolution suffixes). If two images share the same base filename, keep the one with the highest resolution (largest `width` or longest URL path).
-
-Every mapped image MUST go in an `imageFields` array (on the section or on a child). Unmapped images are ignored.
+For proven size alternatives of the same image, choose the largest. Never infer identity from filenames or strip query parameters. Copy the exact extracted URL into `imageFields[].src` for **every** section or child field that uses it, including custom components, variants and shared logos. Count field references (not unique URLs) in `summary.imageFieldsMapped`. Report missing or ambiguous sources to the coordinator; never guess.
 
 ### Step 6 — Handle videos
 
